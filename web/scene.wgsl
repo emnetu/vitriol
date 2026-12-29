@@ -198,7 +198,14 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   let up = sat(v.p.y / (0.55 + 0.5 * v.s.w));
   var open = mix(1.0 - 0.85 * near, 1.0, up);
   var m = OIL;
-  if (glass) { m = GLASS; } else {
+  if (glass) {
+    m = GLASS;
+    if (v.s.y > 9.5) {
+      // The Vessel's plates are flaked like worked flint.
+      m.f0 = 0.05; let q = v.q * 5.0;
+      N = normalize(N + 0.3 * vec3f(sin(q.x * 2.0 + 2.0 * sin(q.y * 1.7)), 0.5 * sin(q.y * 3.1 + 2.0 * sin(q.z * 2.3)), sin(q.z * 2.2 + 2.0 * sin(q.x * 1.9))));
+    }
+  } else {
     open *= mix(0.25, 1.0, v.along);
     // The skin never quite settles.
     let q = v.p * 3.2;
@@ -209,7 +216,7 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   if (glass) {
     // Obsidian is smoke-brown where it is thin and the sun is behind it.
     let thin = v.along * v.along;
-    c += F.sunc.rgb * vec3f(0.15, 0.052, 0.018) * thin * sun * pow(sat(0.35 - dot(V, F.sun.xyz) * 0.65 + 0.35), 2.0) * 0.8;
+    c += F.sunc.rgb * vec3f(0.09, 0.04, 0.02) * thin * sun * pow(sat(0.35 - dot(V, F.sun.xyz) * 0.65 + 0.35), 2.0) * 0.8;
     c += vec3f(1.0, 0.2, 0.03) * (1.0 - v.along) * (v.k.z * 0.8 + v.s.z * 0.7) * 0.6;
   } else {
     // Heat shows only where the body folds: joints, seams, the roots of limbs.
@@ -476,7 +483,7 @@ fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
 }
 @vertex fn gem(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Bit {
   let s = a.w; let w = F.eye.w * 1.6 + b.x * TAU;
-  let q = vec3f(rot(w) * (pos.xz * 0.6 * s), pos.y * 1.35 * s).xzy;
+  let q = vec3f(rot(w) * (pos.xz * 0.5 * s), pos.y * 1.5 * s).xzy;
   let m = vec3f(rot(w) * nrm.xz, nrm.y).xzy;
   let p = a.xyz + q + vec3f(0.0, 0.14 + 0.06 * sin(F.eye.w * 3.0 + b.x * 50.0), 0.0);
   return Bit(F.vp * vec4f(p, 1.0), p, m, vec3f(b.y, b.z, b.x));
@@ -484,10 +491,10 @@ fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
 @fragment fn gem_paint(v: Bit) -> @location(0) vec4f {
   let N = normalize(v.n); let V = normalize(F.eye.xyz - v.p);
   let rich = smoothstep(2.0, 12.0, v.k.x);
-  let base = mix(vec3f(0.06, 0.5, 0.42), vec3f(0.12, 0.62, 0.72), rich);
+  let base = mix(vec3f(0.02, 0.27, 0.21), vec3f(0.05, 0.4, 0.42), rich);
   var c = lit(N, V, v.p, Stuff(base, 0.08, 0.1), 1.0, 1.0);
   // Light goes in one side and out the other.
-  c += base * F.sunc.rgb * 0.35 * sat(0.3 - dot(N, F.sun.xyz)) + base * step(0.001, v.k.y) * 0.8;
+  c += base * F.sunc.rgb * 0.35 * sat(0.3 - dot(N, F.sun.xyz)) + base * (0.25 + 0.9 * step(0.001, v.k.y));
   return vec4f(c, 1.0);
 }
 @vertex fn needle(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
@@ -680,8 +687,8 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   // Back to the screen's own axes, so every bead is lit from the same side.
   let u = v.k.yz; let s = u * v.uv.x + vec2f(-u.y, u.x) * v.uv.y;
   let ball = sat(0.62 + 0.5 * dot(s, vec2f(-0.5, 0.75)));
-  let hot = exp(-r * r * (7.0 - 2.5 * beat));
-  var c = mix(vec3f(0.01, 0.003, 0.004), vec3f(1.9, 0.035, 0.05) * ball + vec3f(2.6, 1.7, 1.2) * hot, body);
+  let hot = exp(-r * r * (22.0 - 8.0 * beat));
+  var c = mix(vec3f(0.01, 0.003, 0.004), vec3f(2.3, 0.03, 0.05) * ball + vec3f(2.6, 1.7, 1.2) * hot, body);
   let x = sat(-v.uv.x / 3.0);
   let tail = step(v.uv.x, 0.0) * (1.0 - smoothstep(0.5, 1.0, abs(v.uv.y) / max(0.85 - x * 0.95, 0.01))) * pow(1.0 - x, 2.0) * 0.6;
   return vec4f(c * line + vec3f(0.28, 0.006, 0.01) * tail * (1.0 - line), max(line, tail));
@@ -694,12 +701,12 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 }
 @fragment fn mark_paint(v: Ray) -> @location(0) vec4f {
   let d = length(v.uv); let px = fwidth(d);
-  let ring = 1.0 - smoothstep(0.018, 0.018 + px * 1.5, abs(d - 1.0));
-  let edge = 1.0 - smoothstep(0.06, 0.06 + px * 1.5, abs(d - 1.0));
+  let ring = 1.0 - smoothstep(0.008, 0.008 + px * 1.5, abs(d - 0.92));
+  let edge = 1.0 - smoothstep(0.035, 0.035 + px * 1.5, abs(d - 0.92));
   let a = atan2(v.uv.x, -v.uv.y) / TAU + 0.5;
   let have = step(a, 1.0 - F.player.w);
   let low = smoothstep(0.5, 0.75, F.player.w);
   let c = mix(vec3f(1.5, 1.45, 1.35), vec3f(1.9, 0.1, 0.06), low) * have + vec3f(0.02) * (1.0 - have);
-  let shown = mix(0.5, 1.0, sat(F.player.w * 4.0));
+  let shown = mix(0.35, 1.0, sat(F.player.w * 4.0));
   return vec4f(c * ring, max(ring, edge * 0.7)) * v.k.x * shown;
 }

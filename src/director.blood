@@ -79,6 +79,16 @@ pub fn World.direct(mut w: World, dt: f32) {
 
 pub fn World.drop_gem(mut w: World, x: f32, z: f32, value: f32, dx: f32, dz: f32) {
     if value <= 0.0 { return }
+    // Once the floor is busy, energy joins what already lies close by, so it never turns to confetti.
+    if w.gems.len() > 90 {
+        for i in 0..w.gems.len() {
+            let g = w.gems[i]
+            if g.pull == 0.0 && hyp(g.x - x, g.z - z) < 2.2 {
+                w.gems[i].value += value
+                return
+            }
+        }
+    }
     if w.gems.len() >= MAX_GEMS {
         // Pour the energy into one already lying there.
         let k = w.rng.pick(MAX_GEMS.to_u32()).to_u64()

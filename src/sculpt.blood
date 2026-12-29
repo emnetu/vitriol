@@ -114,25 +114,25 @@ fn form(kind: u32, w: (f32, f32, f32)) -> f32 {
             let z = w.2 + 0.26 * low * low + 0.03 * low
             let a = p.0.atan2(z)
             let back = sat(0.0 - z / hyp(p.0, z).max(0.05))
-            let fold = (a * 4.5 + 0.6).sin().abs() - 0.5
-            let r = 0.215 + 0.13 * low + 0.055 * low * fold + 0.3 * back * back * low * low
+            let fold = 0.6 * (a * 7.0 + 0.6).sin() + 0.4 * (a * 11.0 + 2.0).sin()
+            let r = 0.205 + 0.13 * low + 0.04 * low * fold + 0.3 * back * back * low * low
             let cloak = (hyp(p.0 / (1.2 - 0.25 * low), z) - r) * 0.72
             cloak = cloak.max(y - 1.52).max(0.03 + 0.1 * fold * low - y)
             // Parted down the front.
             cloak = cloak.max(0.0 - (p.0 - 0.02 - 0.2 * low).max(0.02 - z).max(y - 1.36))
             let d = weld(cloak, egg(p, v3(0.0, 1.5, -0.01), v3(0.25, 0.13, 0.15)), 0.09)
             // A stiff collar, open at the throat.
-            let ring = (hyp(p.0, w.2 - 0.01) - 0.155 - 0.16 * (y - 1.5)).abs() - 0.022
-            ring = (ring * 0.8).max(y - 1.68 + 0.5 * w.2).max(1.46 - y).max(w.2 - 0.09)
-            weld(d, ring, 0.04)
+            let ring = (hyp(p.0, w.2 - 0.01) - 0.135 - 0.3 * (y - 1.5)).abs() - 0.024
+            ring = (ring * 0.8).max(y - 1.6 + 0.35 * w.2).max(1.46 - y).max(w.2 - 0.05)
+            weld(d, ring, 0.05)
         }
         _ => {
             // Under it: dark plate from throat to boot, one arm out, and a helm.
             let d = limb(p, v3(0.0, 1.45, 0.0), v3(0.0, 0.9, 0.02), 0.17, 0.12)
             d = weld(d, limb(p, v3(0.07, 0.9, 0.02), v3(0.12, 0.04, 0.06), 0.1, 0.055), 0.06)
             // A bare dark helm, drawn back to a keel.
-            let helm = egg(p, v3(0.0, 1.76, 0.03), v3(0.105, 0.15, 0.145))
-            helm = weld(helm, limb(p, v3(0.0, 1.84, -0.02), v3(0.0, 1.88, -0.3), 0.075, 0.012), 0.07)
+            let helm = egg(p, v3(0.0, 1.76, 0.0), v3(0.108, 0.15, 0.135))
+            helm = weld(helm, limb(p, v3(0.0, 1.86, 0.06), v3(0.0, 1.84, -0.17), 0.035, 0.02), 0.05)
             d = d.min(helm).min(limb(p, v3(0.0, 1.45, 0.0), v3(0.0, 1.7, 0.02), 0.07, 0.07))
             d = d.min(limb(w, v3(0.24, 1.42, 0.02), v3(0.4, 1.12, 0.12), 0.075, 0.06))
             d.min(limb(w, v3(0.4, 1.12, 0.12), v3(0.4, 1.12, 0.42), 0.058, 0.05))
@@ -327,8 +327,9 @@ fn Mesh.shell(mut m: Mesh, seed: u32, sides: u32, span: f32, deep: f32) {
 struct Petal { mid: f32, tall: f32, half: f32, lean: f32 }
 /// A point on a petal: across by `u` in -1..1, up by `v` in 0..1, `deep` into its thickness.
 fn Petal.at(p: Petal, u: f32, v: f32, deep: f32) -> (f32, f32, f32) {
-    let keen = 1.0 - v.min(1.0) * v * v
-    let a = p.mid + u * p.half * (0.62 + 0.55 * (v * 2.6).min(1.0)) * keen.max(0.03).sqrt() + p.lean * v
+    // Broad at the shoulder, then broken away to a point, one side worse than the other.
+    let keen = (1.0 - v).max(0.0).sqrt() * (1.0 - 0.2 * sat(u) * (v * 19.0 + p.mid * 7.0).sin().abs())
+    let a = p.mid + u * p.half * (0.62 + 0.75 * (v * 2.6).min(1.0)) * keen + p.lean * v * 1.6
     let rad = (0.62 + 0.42 * (v * 2.5).sin().max(0.0) * (1.0 - 0.35 * v) - 0.26 * v * v) * (1.0 - deep) - 0.05 * u * u
     v3(a.sin() * rad, 0.1 + v * p.tall, a.cos() * rad)
 }
@@ -337,9 +338,9 @@ fn Petal.at(p: Petal, u: f32, v: f32, deep: f32) -> (f32, f32, f32) {
 fn Mesh.petal(mut m: Mesh, id: u32) {
     let r = Rng.of(id + 71)
     let mid = id.to_f32() * TAU / 9.0
-    let tall = r.span(1.0, 1.5)
+    let tall = r.span(1.05, 1.75)
     let half = r.span(0.29, 0.36)
-    let rows: u32 = 7
+    let rows: u32 = 10
     let part = 10.0 + id.to_f32()
     let lean = r.s() * 0.12
     let petal = Petal { mid, tall, half, lean }
