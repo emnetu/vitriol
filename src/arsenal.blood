@@ -199,7 +199,9 @@ fn World.arcs(mut w: World, dt: f32) {
             if w.bolts.len() < MAX_BOLTS {
                 w.bolts.push(Bolt { x0: c.x, z0: c.z, x1: e.x, z1: e.z, age: 0.0, life: 0.24, seed: w.rng.f() * 100.0, width: c.width })
             }
-            w.flash(e.x, e.z, 3.4, 1.6, 0.6, 0.55, 1.0, 0.16)
+            if c.left % 3 == 1 { w.flash(e.x, e.z, 4.2, 1.9, 0.72, 0.74, 1.0, 0.12) }
+            // It leaves the floor scorched where it stepped.
+            w.stamp(e.x, e.z, 0.32, 1.0, 0.0, 0.0)
             w.strike(id, c.dmg, (e.x - c.x) / d, (e.z - c.z) / d, 9.0, ARC)
             w.spark(e.x, 0.8, e.z, 0.0, 0.0, 3)
             c.x = e.x
@@ -334,15 +336,16 @@ pub fn World.throw_nova(mut w: World, x: f32, z: f32, r: f32, dmg: f32, delay: f
 
 /// The visible and audible half of a blast.
 pub fn World.detonate(mut w: World, x: f32, z: f32, r: f32) {
-    w.flash(x, z, r * 2.6, 7.0, 1.0, 0.62, 0.28, 0.5)
+    w.flash(x, z, r * 2.4, 5.0, 1.0, 0.6, 0.3, 0.3)
     w.flash(x, z, r * 1.2, 9.0, 1.0, 0.9, 0.75, 0.14)
     w.rings.push(Ring { x, z, r: 0.4, speed: r * 4.6, power: 1.0, age: 0.0, life: 0.42 })
-    w.stamp(x, z, r * 0.75, 1.0, 0.0, 0.0)
+    w.stamp(x, z, r * 0.42, 1.0, 0.0, 0.0)
+    w.quarry(x, z, r)
     w.jolt(0.5)
     w.punch(2.2)
     w.hitch(0.055)
     w.cue(6, x, 1.0, w.rng.span(0.92, 1.05))
-    for _i in 0..46 {
+    for _i in 0..30 {
         let a = w.rng.f() * TAU
         let go = w.rng.span(8.0, 30.0)
         w.spark(x, 0.5, z, a.cos() * go, a.sin() * go, 2)

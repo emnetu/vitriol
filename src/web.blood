@@ -165,7 +165,7 @@ pub fn vt_bodies(h: u64, mut o: [f32]) -> u32 {
         let b = n * 16
         put4(mut o, b, e.x, e.z, e.r, e.yaw)
         put4(mut o, b + 4, e.vx + e.kx * 0.6, e.vz + e.kz * 0.6, e.kind.to_f32(), e.seed)
-        put4(mut o, b + 8, e.flash, e.charge, e.grow, if e.dying > 0.0 { 1.0 } else { 0.0 })
+        put4(mut o, b + 8, e.flash, e.charge, e.grow, if e.dying <= 0.0 { 0.0 } else if e.kind == BOSS { 1.0 - 0.9 * e.dying / 2.6 } else { 1.0 - 0.75 * sat(e.dying / 0.085) })
         put4(mut o, b + 12, e.sx, e.sz, e.sq, sat(e.hp / e.top))
         n += 1
     }
@@ -173,25 +173,29 @@ pub fn vt_bodies(h: u64, mut o: [f32]) -> u32 {
 }
 
 /// Everything small, 8 floats each. `counts` gets how many of each list, in the order written:
-/// shards, drops, embers, gems, shots, orbs, bolts, blades, novas, lights.
+/// shards by shape (plates, wedges, splinters, flakes), drops, embers, gems, shots, orbs, bolts,
+/// blades, novas, lights, puffs.
 @export("vt_bits")
 pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
     let .Some(w) = std.hot.try_box_take<World>(h) else { return }
     defer { std.hot.box_put<World>(h, move w) }
-    if counts.len() < 10 { return }
+    if counts.len() < 14 { return }
     let most = o.len() / 8
     let n: u64 = 0
     let from: u64 = 0
-    for i in 0..w.shards.len() {
-        if n >= most { break }
-        let f = w.shards[i]
-        // Shrink away at the end instead of popping.
-        put4(mut o, n * 8, f.x, f.y, f.z, f.size * sat(f.life * 1.6))
-        put4(mut o, n * 8 + 4, f.ang, f.seed, f.heat, f.life)
-        n += 1
+    for k in 0..4 {
+        for i in 0..w.shards.len() {
+            if n >= most { break }
+            let f = w.shards[i]
+            if f.kind != k.to_f32() { continue }
+            // Shrink away at the end instead of popping.
+            put4(mut o, n * 8, f.x, f.y, f.z, f.size * sat(f.life * 1.6))
+            put4(mut o, n * 8 + 4, f.ang, f.seed, f.heat, sat(hyp(f.vx, f.vz) * 0.2 + f.vy.abs() * 0.2))
+            n += 1
+        }
+        counts[k] = (n - from).to_u32()
+        from = n
     }
-    counts[0] = (n - from).to_u32()
-    from = n
     for i in 0..w.drops.len() {
         if n >= most { break }
         let f = w.drops[i]
@@ -199,7 +203,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, f.vx, f.vy, f.vz, f.heat)
         n += 1
     }
-    counts[1] = (n - from).to_u32()
+    counts[4] = (n - from).to_u32()
     from = n
     for i in 0..w.embers.len() {
         if n >= most { break }
@@ -208,16 +212,16 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, f.vx, f.vy, f.vz, f.heat)
         n += 1
     }
-    counts[2] = (n - from).to_u32()
+    counts[5] = (n - from).to_u32()
     from = n
     for i in 0..w.gems.len() {
         if n >= most { break }
         let g = w.gems[i]
-        put4(mut o, n * 8, g.x, g.y, g.z, 0.17 + 0.05 * g.value.sqrt().min(6.0))
+        put4(mut o, n * 8, g.x, g.y, g.z, 0.14 + 0.05 * g.value.sqrt().min(6.0))
         put4(mut o, n * 8 + 4, g.seed, g.value, g.pull, 0.0)
         n += 1
     }
-    counts[3] = (n - from).to_u32()
+    counts[6] = (n - from).to_u32()
     from = n
     for i in 0..w.shots.len() {
         if n >= most { break }
@@ -226,7 +230,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, s.vx, 0.0, s.vz, s.life)
         n += 1
     }
-    counts[4] = (n - from).to_u32()
+    counts[7] = (n - from).to_u32()
     from = n
     for i in 0..w.orbs.len() {
         if n >= most { break }
@@ -235,7 +239,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, s.vx, 0.0, s.vz, s.life)
         n += 1
     }
-    counts[5] = (n - from).to_u32()
+    counts[8] = (n - from).to_u32()
     from = n
     for i in 0..w.bolts.len() {
         if n >= most { break }
@@ -244,7 +248,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, s.age / s.life, s.seed, s.width, 0.0)
         n += 1
     }
-    counts[6] = (n - from).to_u32()
+    counts[9] = (n - from).to_u32()
     from = n
     if w.arms[HALO] > 0 && w.phase != DEAD {
         for j in 0..H_COUNT[w.arms[HALO].to_u64()] {
@@ -255,7 +259,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
             n += 1
         }
     }
-    counts[7] = (n - from).to_u32()
+    counts[10] = (n - from).to_u32()
     from = n
     for i in 0..w.novas.len() {
         if n >= most { break }
@@ -268,7 +272,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, v.stage.to_f32(), k, if v.t < 0.0 { 0.0 } else { 1.0 }, 0.0)
         n += 1
     }
-    counts[8] = (n - from).to_u32()
+    counts[11] = (n - from).to_u32()
     from = n
     let calm: f32 = if w.gentle { 0.4 } else { 1.0 }
     for i in 0..w.flashes.len() {
@@ -280,7 +284,16 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         put4(mut o, n * 8 + 4, f.cr * p, f.cg * p, f.cb * p, 0.0)
         n += 1
     }
-    counts[9] = (n - from).to_u32()
+    counts[12] = (n - from).to_u32()
+    from = n
+    for i in 0..w.puffs.len() {
+        if n >= most { break }
+        let f = w.puffs[i]
+        put4(mut o, n * 8, f.x, f.y, f.z, f.size)
+        put4(mut o, n * 8 + 4, f.ang, f.seed, 1.0 - f.life / f.heat, f.kind)
+        n += 1
+    }
+    counts[13] = (n - from).to_u32()
 }
 
 /// Fluid that landed this frame, 6 floats each.
@@ -301,4 +314,33 @@ pub fn vt_cues(h: u64, mut o: [f32]) -> u32 {
     let n = std.num.min(w.cues.len(), o.len())
     for i in 0..n { o[i] = w.cues[i] }
     (n / 4).to_u32()
+}
+
+/// Stones around the rim, one tall one for each minute, and rubble between. 8 floats each: place and
+/// half-width, then heading, height, seed and lean. The near side stays low, so it never hides you.
+@export("vt_scenery")
+pub fn vt_scenery(mut o: [f32]) -> u32 {
+    let r = Rng.of(77)
+    let n: u64 = 0
+    let most = o.len() / 8
+    for i in 0..10 {
+        if n >= most { break }
+        let a = i.to_f32() * TAU / 10.0
+        let far = ARENA + 5.5
+        let north = 0.5 - 0.5 * a.sin()
+        put4(mut o, n * 8, a.cos() * far, -0.4, a.sin() * far, r.span(1.7, 2.5))
+        put4(mut o, n * 8 + 4, 1.571 - a + r.s() * 0.12, 2.2 + 13.0 * north * r.span(0.75, 1.1), r.f(), r.s() * 0.07)
+        n += 1
+    }
+    for _i in 0..150 {
+        if n >= most { break }
+        let a = r.f() * TAU
+        let u = r.f()
+        let far = ARENA + 1.0 + 12.0 * u * u
+        let s = r.f()
+        put4(mut o, n * 8, a.cos() * far, -0.15, a.sin() * far, 0.2 + 1.3 * s * s * s)
+        put4(mut o, n * 8 + 4, r.f() * TAU, 0.3 + 1.7 * s * s * r.f(), r.f(), r.s() * 0.5)
+        n += 1
+    }
+    n.to_u32()
 }

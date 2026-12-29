@@ -1,4 +1,4 @@
-// The scene itself. Everything solid is dark glass or dark fluid lit by one shared light map.
+// The scene itself: wet black bodies on pale stone, under one low sun.
 @group(1) @binding(0) var light_map: texture_2d<f32>;
 @group(1) @binding(1) var shade_map: texture_2d<f32>;
 @group(1) @binding(2) var stain_map: texture_2d<f32>;
@@ -6,38 +6,77 @@
 @group(1) @binding(4) var fluid_map: texture_2d<f32>;
 @group(1) @binding(5) var lin: sampler;
 @group(1) @binding(6) var rep: sampler;
+@group(1) @binding(7) var sun_map: texture_depth_2d;
+@group(1) @binding(8) var cmp: sampler_comparison;
+@group(1) @binding(9) var smoke_map: texture_2d<f32>;
 const FLOOR = 144.0;
 const ARENA = 62.0;
 
-// Many lights pile up in one spot, so the sum is rolled off.
-// Around the player it is held back: a quiet place to read yourself against.
-fn calm(p: vec2f) -> f32 { return mix(1.0, smoothstep(1.2, 5.0, length(p - F.player.xy)), 0.62 * F.misc.w); }
-fn glow_at(p: vec2f) -> vec3f { let c = textureSampleLevel(light_map, lin, (p - F.lit.xy) / F.lit.z + 0.5, 0.0).rgb; return c * 1.12 / (1.0 + lum(c) * 0.8) * calm(p); }
-// The light map has no direction, but its slope does: light comes from where it is brighter.
-fn toward(p: vec2f, y: f32) -> vec3f {
-  if (F.res.z < 0.5) { return vec3f(0.0, 1.0, 0.0); }
-  let e = 0.55;
-  let gx = lum(glow_at(p + vec2f(e, 0.0))) - lum(glow_at(p - vec2f(e, 0.0)));
-  let gz = lum(glow_at(p + vec2f(0.0, e))) - lum(glow_at(p - vec2f(0.0, e)));
-  return normalize(vec3f(gx, 0.12 + 0.5 * length(vec2f(gx, gz)) - y * 0.05, gz));
-}
-fn edge_dark(p: vec2f) -> f32 { return 1.0 - smoothstep(ARENA + 1.0, ARENA + 22.0, length(p)); }
+// ---------------------------------------------------------------- light
 
-// Dark, wet and sharp: reflections do the drawing.
-fn gloss(N: vec3f, V: vec3f, p: vec3f, base: vec3f, rough: f32) -> vec3f {
+fn flash_at(p: vec2f) -> vec3f { let c = textureSampleLevel(light_map, lin, (p - F.lit.xy) / F.lit.z + 0.5, 0.0).rgb; return c / (1.0 + lum(c) * 0.8); }
+fn near_at(p: vec2f) -> vec2f { return textureSampleLevel(shade_map, lin, (p - F.lit.xy) / F.lit.z + 0.5, 0.0).rg; }
+// How much of the sun reaches a point.
+fn sun_at(p: vec3f, n: vec3f, turn: f32) -> f32 {
+  let q = F.sunvp * vec4f(p + n * (0.05 + F.sun.w) + F.sun.xyz * 0.04, 1.0);
+  let uv = vec2f(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+  if (any(uv < vec2f(0.004)) || any(uv > vec2f(0.996)) || q.z > 1.0) { return 1.0; }
+  if (F.res.z < 0.5) { return textureSampleCompareLevel(sun_map, cmp, uv, q.z); }
+  let e = 1.5 / 2048.0; let m = rot(turn * TAU) * e;
+  var s = textureSampleCompareLevel(sun_map, cmp, uv, q.z);
+  s += textureSampleCompareLevel(sun_map, cmp, uv + m * vec2f(1.0, 0.3), q.z);
+  s += textureSampleCompareLevel(sun_map, cmp, uv + m * vec2f(-0.3, 1.0), q.z);
+  s += textureSampleCompareLevel(sun_map, cmp, uv + m * vec2f(-1.0, -0.3), q.z);
+  s += textureSampleCompareLevel(sun_map, cmp, uv + m * vec2f(0.3, -1.0), q.z);
+  return s * 0.2;
+}
+// The sky as a polished thing sees it: bright at the horizon, long torn cloud, dark overhead.
+fn sky_in(r: vec3f, rough: f32) -> vec3f {
+  let y = r.y;
+  let over = pow(sat(y), 0.55);
+  var c = F.sky.rgb * mix(2.6, 0.7, over);
+  let q = r.xz / (0.35 + max(y, 0.0));
+  let band = sin(q.x * 2.1 + q.y * 3.7 + 1.4 * sin(q.x * 1.3 - q.y * 0.8)) * 0.6 + sin(q.x * 5.3 - q.y * 6.1 + 2.0 * sin(q.y * 1.9)) * 0.4;
+  c *= 1.0 + mix(0.75, 0.15, rough) * smoothstep(-0.25, 0.85, band) * sat(y * 3.0) - 0.25 * sat(y * 3.0);
+  c += F.sunc.rgb * pow(sat(dot(r, F.sun.xyz)), mix(14.0, 5.0, rough)) * 0.28;
+  let ground = F.sunc.rgb * vec3f(0.12, 0.112, 0.1) + F.sky.rgb * 0.12;
+  return mix(ground, c, smoothstep(-0.12, 0.06, y));
+}
+struct Stuff { base: vec3f, f0: f32, rough: f32 };
+// One surface under the sun, the sky, the floor's bounce and whatever is exploding nearby.
+fn lit(N: vec3f, V: vec3f, p: vec3f, m: Stuff, sun: f32, open: f32) -> vec3f {
+  let nv = sat(dot(N, V)); let nl = sat(dot(N, F.sun.xyz));
+  let H = normalize(V + F.sun.xyz); let nh = sat(dot(N, H));
+  let fr = m.f0 + (1.0 - m.f0) * pow(1.0 - nv, 5.0) * (1.0 - m.rough * 0.7);
   let R = reflect(-V, N);
-  let nv = sat(dot(N, V));
-  let fr = 0.07 + 0.93 * pow(1.0 - nv, 4.0);
-  let L = glow_at(p.xz);
-  let D = toward(p.xz, p.y);
-  let far = edge_dark(p.xz);
-  var c = env(R, rough) * fr * far;
-  c += pow(sat(dot(R, KEY)), mix(130.0, 24.0, rough)) * vec3f(0.85, 0.95, 1.15) * 1.5 * far;
-  c += base * (0.25 + 0.75 * sat(dot(N, KEY))) * vec3f(0.5, 0.6, 0.8) * far;
-  c += L * (base * 2.0 + 0.035) * (0.2 + 0.9 * sat(dot(N, D)));
-  c += L * pow(sat(dot(R, D)), 11.0) * 0.7 * (0.25 + fr);
-  c += pow(1.0 - nv, 3.0) * vec3f(0.05, 0.07, 0.1) * far;
+  let fill = F.sky.rgb * (0.55 + 0.45 * N.y) * open + F.sunc.rgb * vec3f(0.1, 0.092, 0.08) * (0.5 - 0.5 * N.y) * open;
+  var c = m.base * (F.sunc.rgb * nl * sun + fill);
+  // Low reflections in a crowd see other bodies, not the sky.
+  c += sky_in(R, m.rough) * fr * mix(open * open, 1.0, sat(R.y * 1.6 - 0.2)) * mix(1.0, 0.35, m.rough);
+  let s = mix(420.0, 14.0, sqrt(m.rough));
+  let hf = m.f0 + (1.0 - m.f0) * pow(1.0 - sat(dot(V, H)), 5.0);
+  c += F.sunc.rgb * min(pow(nh, s) * s * 0.075, 9.0) * hf * nl * sun;
+  let L = flash_at(p.xz);
+  if (lum(L) > 0.004) {
+    let e = 0.6; let l0 = lum(L);
+    let g = vec2f(lum(flash_at(p.xz + vec2f(e, 0.0))) - l0, lum(flash_at(p.xz + vec2f(0.0, e))) - l0);
+    let D = normalize(vec3f(g.x, 0.16 + 0.3 * length(g), g.y));
+    c += L * (m.base * 1.6 * (0.25 + sat(dot(N, D))) + (m.f0 + fr * 0.35) * pow(sat(dot(R, D)), mix(34.0, 5.0, m.rough)));
+  }
   return c;
+}
+const OIL = Stuff(vec3f(0.0075, 0.0072, 0.0082), 0.085, 0.03);
+const GLASS = Stuff(vec3f(0.02, 0.019, 0.022), 0.15, 0.015);
+
+// Straight fractures through a body: distance to the nearest of a few planes.
+fn fault(q: vec3f, seed: f32) -> f32 {
+  var d = 9.0;
+  for (var i = 0; i < 5; i++) {
+    let s = seed * 3.7 + f32(i) * 11.3;
+    let n = normalize(vec3f(h11(s) - 0.5, (h11(s + 1.7) - 0.5) * 0.7, h11(s + 4.1) - 0.5));
+    d = min(d, abs(dot(q, n) - (h11(s + 6.3) - 0.5) * 0.9 - n.y * 0.6 + 0.03 * sin(q.x * 9.0 + q.z * 7.0 + s)));
+  }
+  return d;
 }
 
 // ---------------------------------------------------------------- bodies
@@ -45,308 +84,477 @@ fn gloss(N: vec3f, V: vec3f, p: vec3f, base: vec3f, rough: f32) -> vec3f {
 struct Body {
   @builtin(position) at: vec4f,
   @location(0) p: vec3f, @location(1) n: vec3f, @location(2) q: vec3f,
-  @location(3) mid: vec4f,                 // centre, radius
-  @location(4) @interpolate(flat) k: vec4f, // kind, flash, charge, health
-  @location(5) @interpolate(flat) s: vec3f, // seed, shard?, dying
+  @location(3) @interpolate(flat) k: vec4f, // kind, flash, charge, health
+  @location(4) @interpolate(flat) s: vec4f, // seed, material, dying, radius
+  @location(5) @interpolate(flat) hit: vec2f,
   @location(6) along: f32,
 };
+struct Limb { v: f32, charge: f32, hurt: f32, seed: f32, part: f32 };
 
-fn shape(p: vec3f, k: f32, t: f32, seed: f32, v: f32) -> vec3f {
-  var r = 1.0 + 0.1 * sin(p.x * 3.1 + seed + t * 2.3) + 0.08 * sin(p.y * 4.3 - t * 2.9 + seed * 1.7) + 0.07 * sin(p.z * 5.1 + t * 3.5 + seed * 0.6);
-  let a = atan2(p.x, p.z);
-  let flat_ = 1.0 - p.y * p.y;
-  var q = p;
+// Where a point of the sculpture goes: how each kind walks, breathes and winds up.
+fn pose(p: vec3f, k: f32, t: f32, b: Limb) -> vec3f {
+  var q = p; let ax = abs(p.x); let side = sign(p.x);
   if (k < 0.5) {
-    q = p * r * vec3f(0.84, 0.8, 1.12);
-    q.x *= 1.0 - 0.38 * max(p.z, 0.0);
-    q.x += sin(t * 11.0 + seed - p.z * 2.2) * 0.2 * max(-p.z, 0.0);
-    q.z -= max(-p.z, 0.0) * 0.1 * v;
+    let w = smoothstep(0.34, 0.8, ax) * smoothstep(1.0, 0.75, p.y);
+    let ph = t * 15.0 + b.seed + side * 1.57 + step(p.z, 0.1) * 3.14;
+    q.z += w * 0.27 * sin(ph); q.y += w * 0.26 * max(cos(ph), 0.0);
+    let back = smoothstep(0.2, -1.7, p.z);
+    q.x += back * 0.42 * sin(t * 7.5 + b.seed - p.z * 1.6);
+    q.y += 0.05 * sin(t * 15.0 + b.seed) + back * 0.1 * sin(t * 6.0 + b.seed);
+    q.z *= 1.0 + 0.016 * b.v;
   } else if (k < 1.5) {
-    r += 0.06 * sin(a * 6.0 + seed) * flat_;
-    q = p * r * vec3f(1.08, 0.92, 0.96);
-    q.y += 0.42 * exp(-(p.x * p.x + (p.z + 0.25) * (p.z + 0.25)) * 3.2) * sat(p.y * 2.0);
+    let ph = t * 3.6 + b.seed;
+    let w = smoothstep(0.72, 1.08, ax) * smoothstep(-0.2, 0.25, p.z) * smoothstep(1.15, 0.7, p.y);
+    q.y += w * 0.5 * max(sin(ph + side * 1.57), 0.0); q.z += w * 0.36 * cos(ph + side * 1.57);
+    q = vec3f(rot(0.1 * sin(ph) * smoothstep(0.1, 0.9, p.y)) * q.xz, q.y).xzy;
+    q.y += 0.05 * abs(sin(ph)) * smoothstep(0.1, 0.8, p.y);
   } else if (k < 2.5) {
-    q = vec3f(p.x * 0.6, p.y * 1.3 + 0.35, p.z * 0.6) * r;
-    let lip = max(p.y - 0.5, 0.0);
-    q = vec3f(q.xz * (1.0 + lip * 2.3), q.y).xzy;
-    q.y -= smoothstep(0.78, 1.0, p.y) * 0.75;
-    let foot = max(-p.y, 0.0);
-    q = vec3f(q.xz * (1.0 + foot * foot * 0.9), q.y).xzy;
+    let h = p.y * 0.5;
+    let foot = smoothstep(0.3, 0.8, length(p.xz)) * smoothstep(0.9, 0.3, p.y);
+    let ph = t * 5.0 + b.seed + floor(atan2(p.x, p.z) / 2.094 + 0.25) * 2.1;
+    q.y += foot * 0.22 * max(sin(ph), 0.0);
+    q.x += h * h * 0.13 * sin(t * 1.9 + b.seed); q.z += h * h * (0.1 * sin(t * 1.4 + b.seed * 2.0) - 0.3 * b.charge);
+    let up = max(p.y - 1.95, 0.0);
+    let bloom_ = 1.0 + up * (0.3 + 0.1 * sin(t * 2.3 + b.seed) - 0.95 * b.charge);
+    q.x *= bloom_; q.z *= bloom_;
   } else if (k < 3.5) {
-    r += (0.3 + 0.05 * sin(t * 2.0 + seed)) * cos(a * 3.0 + t * 0.9 + seed) * flat_;
-    q = p * r * vec3f(1.0, 0.84, 1.0);
+    let ph = t * 3.1 + b.seed;
+    let beat = vec3f(sin(ph + side * 1.3 + sign(p.z) * 0.8), sin(ph * 1.2 + side + 2.0), sin(ph * 0.9 + sign(p.z) * 1.7 + 1.0));
+    q *= 1.0 + 0.06 * beat;
+    q.x *= 1.0 + 0.3 * b.hurt; q.z *= 1.0 + 0.3 * b.hurt;
+    q.y *= 1.0 - 0.12 * b.hurt + 0.05 * sin(ph * 2.0);
   } else if (k < 4.5) {
-    let hop = abs(sin(t * 7.0 + seed));
-    q = p * r * vec3f(1.1 - 0.2 * hop, 0.8 + 0.3 * hop, 1.1 - 0.1 * hop);
-    q.y += hop * 0.9;
+    let hop = abs(sin(t * 8.0 + b.seed));
+    q.y = q.y * (0.8 + 0.35 * hop) + hop * 0.55; q.z *= 1.12 - 0.2 * hop;
+    q.x += smoothstep(0.0, -1.3, p.z) * 0.3 * sin(t * 13.0 + b.seed - p.z * 2.0);
+  } else if (b.part > 9.5) {
+    // A plate, hinged at the ground. Every quarter of its health it loses three.
+    let id = b.part - 10.0; let a = id * TAU / 9.0;
+    let gone = step(b.hurt, 0.25 + 0.25 * (id % 3.0)) * 1.0;
+    let out = vec2f(sin(a), cos(a));
+    let open = 0.1 + 0.07 * sin(t * 0.9 + id * 1.9) + b.charge * 0.62;
+    let r = dot(p.xz, out) - 0.62; let y = p.y - 0.12;
+    let c = cos(open); let s = sin(open);
+    let r2 = r * c + y * s; let y2 = y * c - r * s;
+    q = vec3f(p.xz + out * (r2 - r), y2 + 0.12).xzy * gone;
   } else {
-    r += 0.15 * cos(a * 5.0 + t * 0.7) * flat_ + 0.07 * sin(p.y * 8.0 - t * 1.9) + 0.04 * sin(a * 13.0 - t);
-    q = p * r * vec3f(1.0, 0.86, 1.0);
-    q.y += 0.25 * exp(-(p.x * p.x + p.z * p.z) * 5.0) * sat(p.y * 2.0);
+    let r = length(p.xz);
+    let w = smoothstep(0.6, 1.3, r);
+    let a = atan2(p.x, p.z);
+    q.x += w * 0.12 * sin(t * 1.4 + a * 3.0); q.z += w * 0.12 * cos(t * 1.2 + a * 3.0);
+    q.y *= 1.0 + 0.08 * sin(t * 1.7 + r * 4.0);
   }
-  // Heavy at the bottom: it sags onto the ground and spreads, and leans into its run.
-  let low = max(-q.y, 0.0);
-  q = vec3f(q.x * (1.0 + low * 0.42), select(q.y, q.y * 0.62, q.y < 0.0), q.z * (1.0 + low * 0.42));
-  q.z += q.y * 0.045 * v;
   return q;
 }
-
-@vertex fn body(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f,
-  @location(3) a: vec4f, @location(4) b: vec4f, @location(5) c: vec4f, @location(6) d: vec4f) -> Body {
-  let k = b.z; let seed = b.w; let t = F.eye.w; let r = a.z;
-  let fwd = vec2f(sin(a.w), cos(a.w));
-  let v = min(length(b.xy), 14.0);
-  var q: vec3f; var n: vec3f;
-  let swell = 1.0 + 0.24 * c.w + 0.1 * c.y;
-  if (part.x < 0.5) {
-    q = shape(pos, k, t, seed, v);
-    let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(pos.y) > 0.9);
-    let u = normalize(cross(up, pos)); let w = cross(pos, u);
-    let e = 0.09;
-    let qu = shape(normalize(pos + u * e), k, t, seed, v) - q;
-    let qw = shape(normalize(pos + w * e), k, t, seed, v) - q;
-    n = normalize(cross(qu, qw));
-  } else {
-    // Shards ride the surface of the fluid.
-    let h = h11(part.x * 7.13 + seed);
-    let ang = part.x * 2.399 + seed;
-    var y = 0.15 + 0.72 * h;
-    var len = 0.62 + 0.5 * h11(part.x * 3.7 + seed * 1.3);
-    var dir = vec3f(sin(ang) * sqrt(1.0 - y * y), y, cos(ang) * sqrt(1.0 - y * y));
-    var root = shape(dir, k, t, seed, v) * 0.86;
-    var axis = normalize(dir + vec3f(0.0, 0.45, -0.09 * v));
-    if (k > 0.5 && k < 1.5) { len *= 0.95; }
-    if (k > 1.5 && k < 2.5) {
-      let s = part.x * TAU / 9.0 + t * (0.8 + c.y * 5.0);
-      let rad = 0.98 - 0.25 * c.y;
-      root = vec3f(sin(s) * rad, 1.42 + 0.12 * sin(t * 2.0 + part.x), cos(s) * rad);
-      axis = normalize(vec3f(sin(s) * 0.25, 1.0, cos(s) * 0.25)); len = 0.62;
-    }
-    if (k > 3.5 && k < 4.5) { len *= 1.2; }
-    if (k > 4.5) { len = 0.34 + 0.5 * h * h; axis = normalize(dir + vec3f(0.0, 0.7 + 0.3 * sin(t + part.x), 0.0)); }
-    len *= 1.0 + 0.3 * c.y + 0.35 * c.w;
-    let side = normalize(cross(axis, vec3f(0.31, 0.2, 0.93)));
-    let back = cross(side, axis);
-    let g = vec3f(len, len, len);
-    q = root + (side * pos.x * 1.25 + axis * pos.y + back * pos.z * 1.25) * g;
-    n = normalize(side * nrm.x + axis * nrm.y + back * nrm.z);
+struct Placed { p: vec3f, n: vec3f };
+fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec4f, whole: bool) -> Placed {
+  let t = F.eye.w; let r = a.z;
+  let fwd = vec2f(sin(a.w), cos(a.w)); let right = vec2f(fwd.y, -fwd.x);
+  let lb = Limb(min(length(b.xy), 16.0), c.y, 1.0 - d.w, b.w, part);
+  var q = pose(pos, b.z, t, lb);
+  var n = nrm;
+  if (whole) {
+    let ref_ = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(nrm.y) > 0.8);
+    let u = normalize(cross(ref_, nrm)); let w = cross(nrm, u); let e = 0.05;
+    n = normalize(cross(pose(pos + u * e, b.z, t, lb) - q, pose(pos + w * e, b.z, t, lb) - q) + nrm * 0.0001);
   }
-  // Rise out of the floor, squash along the blow, swell before the burst.
+  // Rise out of a pool, squash along the blow, swell before breaking.
   let g = c.z * c.z * (3.0 - 2.0 * c.z);
-  q = vec3f(q.x * mix(1.5, 1.0, g), q.y * g, q.z * mix(1.5, 1.0, g)) * swell;
-  let right = vec2f(fwd.y, -fwd.x);
+  q = vec3f(q.x * mix(1.35, 1.0, g), q.y * g, q.z * mix(1.35, 1.0, g)) * (1.0 + 0.09 * c.w);
   var w = vec3f(right.x * q.x + fwd.x * q.z, q.y, right.y * q.x + fwd.y * q.z);
   let m = vec3f(right.x * n.x + fwd.x * n.z, n.y, right.y * n.x + fwd.y * n.z);
-  w = vec3f(w.xz + d.xy * dot(w.xz, d.xy) * d.z, w.y * (1.0 - d.z * 0.55)).xzy;
-  let mid = vec3f(a.x, 0.6 * r * g, a.y);
-  var o: Body;
-  o.p = mid + w * r; o.p.y = max(o.p.y, 0.0);
-  o.n = m; o.q = q; o.mid = vec4f(mid + vec3f(0.0, 0.12 * r, 0.0), r);
-  o.k = vec4f(k, c.x, c.y, d.w); o.s = vec3f(seed, step(0.5, part.x), c.w); o.along = part.y;
-  o.at = F.vp * vec4f(o.p, 1.0);
-  return o;
+  // The blow lands high: the top goes with it first.
+  let push = dot(w.xz, d.xy) * d.z + d.z * 0.35 * w.y;
+  w = vec3f(w.xz + d.xy * push, w.y * (1.0 - d.z * 0.5)).xzy;
+  var o = vec3f(a.x, 0.0, a.y) + w * r; o.y = max(o.y, 0.0);
+  return Placed(o, m);
 }
-fn kind_glow(k: f32) -> vec3f {
-  if (k < 0.5) { return vec3f(1.0, 0.36, 0.07); }
-  if (k < 1.5) { return vec3f(1.0, 0.13, 0.03); }
-  if (k < 2.5) { return vec3f(1.0, 0.13, 0.3); }
-  if (k < 4.5) { return vec3f(1.0, 0.52, 0.12); }
-  return vec3f(1.0, 0.2, 0.05);
+@vertex fn body(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f,
+  @location(3) a: vec4f, @location(4) b: vec4f, @location(5) c: vec4f, @location(6) d: vec4f) -> Body {
+  let w = place(pos, nrm, part.x, a, b, c, d, true);
+  return Body(F.vp * vec4f(w.p, 1.0), w.p, w.n, pos, vec4f(b.z, c.x, c.y, d.w), vec4f(b.w, part.x, c.w, a.z), d.xy, part.y);
+}
+@vertex fn body_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f,
+  @location(3) a: vec4f, @location(4) b: vec4f, @location(5) c: vec4f, @location(6) d: vec4f) -> @builtin(position) vec4f {
+  return F.sunvp * vec4f(place(pos, nrm, part.x, a, b, c, d, false).p, 1.0);
 }
 @fragment fn body_paint(v: Body) -> @location(0) vec4f {
-  let N = normalize(v.n);
   let V = normalize(F.eye.xyz - v.p);
-  let hot = kind_glow(v.k.x);
-  let shard = v.s.y > 0.5;
-  let t = F.eye.w;
-  var c = gloss(N, V, v.p, vec3f(0.012, 0.012, 0.016), select(0.05, 0.12, shard));
-  if (shard) {
-    let k = pow(sat(1.0 - v.along * 1.15), 2.5);
-    c += hot * k * (0.16 + v.k.z * 3.0 + v.s.z * 2.0);
-    c += pow(1.0 - sat(dot(N, V)), 2.0) * hot * 0.03;
-  } else {
-    // How close the line of sight passes to the core, seen through veins in the skin.
-    let d = length(cross(v.mid.xyz - v.p, V)) / v.mid.w;
-    let q = v.q * 2.6 + v.s.x;
-    let n = sin(q.x + 1.7 * sin(q.y * 1.3 + t * 0.9)) * sin(q.z + 1.6 * sin(q.x * 1.1 - t * 0.7)) ;
-    let vein = 1.0 - smoothstep(0.0, 0.34, abs(n));
-    let beat = 0.85 + 0.15 * sin(t * 5.0 + v.s.x);
-    let hurt = 1.0 - v.k.w;
-    let core = exp(-d * d * 9.5) * beat;
-    c += hot * core * (0.2 + 1.5 * vein * vein) * (0.8 + hurt * 1.6 + v.k.z * 3.2);
-    c += vec3f(1.0, 0.8, 0.55) * pow(core, 5.0) * (0.5 + hurt + v.k.z * 3.0);
-    c += hot * vein * vein * exp(-d * d * 1.8) * (0.05 + hurt * 0.9);
+  var N = normalize(v.n);
+  let t = F.eye.w; let glass = v.s.y > 0.5; let hurt = 1.0 - v.k.w;
+  if (v.s.y > 1.5 && v.s.y < 2.5) {
+    // The coal: a dark crust, split, brightest when it is about to be used.
+    let fresh = v.k.z + v.s.z * 1.5; let q = v.n * 2.3 + vec3f(0.0, t * 0.05, v.s.x);
+    var d = 9.0;
+    for (var i = 0; i < 6; i++) {
+      let s = f32(i) * 5.3 + 1.0; let n = normalize(vec3f(h11(s) - 0.5, h11(s + 2.0) - 0.5, h11(s + 4.0) - 0.5));
+      d = min(d, abs(fract(dot(q, n) * 0.8 + 0.12 * sin(q.x * 5.0 + q.z * 4.0 + s)) - 0.5));
+    }
+    let wide = 0.035 + 0.16 * sat(fresh); let vein = smoothstep(wide * 2.2, wide * 0.3, d);
+    let pulse = 0.9 + 0.1 * sin(t * 3.0 + v.s.x);
+    return vec4f(ember(0.34 + 0.5 * sat(fresh)) + ember((0.95 + 0.5 * sat(fresh)) * pulse) * vein, 1.0);
   }
-  let w = v.k.y * mix(1.0, 0.4, F.lit.w);
-  let rim = pow(1.0 - sat(dot(N, V)), 2.0);
-  // Struck: the skin lights at its edge. About to burst: the core floods it from inside.
-  c += mix(hot, vec3f(1.0, 0.85, 0.7), 0.6) * w * w * (0.07 + 0.6 * rim);
-  c += hot * v.s.z * (0.22 + 1.1 * pow(sat(dot(N, V)), 3.0)) + vec3f(1.0, 0.75, 0.5) * v.s.z * v.s.z * pow(sat(dot(N, V)), 9.0) * 1.2;
-  return vec4f(c, 1.0);
+  let near = near_at(v.p.xz).x;
+  let up = sat(v.p.y / (0.55 + 0.5 * v.s.w));
+  var open = mix(1.0 - 0.85 * near, 1.0, up);
+  var m = OIL;
+  if (glass) { m = GLASS; } else {
+    open *= mix(0.25, 1.0, v.along);
+    // The skin never quite settles.
+    let q = v.p * 3.2;
+    N = normalize(N + 0.075 * vec3f(sin(q.z * 2.1 + t * 2.6 + q.y * 3.0), sin(q.x * 2.4 - t * 2.1), sin(q.x * 1.9 + q.y * 2.6 - t * 2.9)));
+  }
+  let sun = sun_at(v.p, N, h21(floor(v.at.xy)));
+  var c = lit(N, V, v.p, m, sun, open);
+  if (glass) {
+    // Obsidian is smoke-brown where it is thin and the sun is behind it.
+    let thin = v.along * v.along;
+    c += F.sunc.rgb * vec3f(0.15, 0.052, 0.018) * thin * sun * pow(sat(0.35 - dot(V, F.sun.xyz) * 0.65 + 0.35), 2.0) * 0.8;
+    c += vec3f(1.0, 0.2, 0.03) * (1.0 - v.along) * (v.k.z * 0.8 + v.s.z * 0.7) * 0.6;
+  } else {
+    // Heat shows only where the body folds: joints, seams, the roots of limbs.
+    let fold = pow(sat(1.0 - v.along * 1.25), 1.6);
+    c += ember(0.86 + v.k.z * 0.6 + hurt * 0.25 + 0.06 * sin(t * 4.0 + v.s.x)) * fold * smoothstep(0.12, 0.4, v.q.y) * (0.55 + 0.9 * v.k.z);
+  }
+  if (v.s.z > 0.0 || (hurt > 0.3 && v.k.x > 0.5)) {
+    let d = fault(v.q, v.s.x) * v.s.w;
+    let wide = 0.011 + 0.022 * v.s.z;
+    let line = smoothstep(wide * 1.6, wide * 0.4, d);
+    c = mix(c, ember(0.7 + hurt * 0.3 + v.s.z * 0.85), line * max(sat((hurt - 0.3) * 1.6), step(0.001, v.s.z)));
+    c += ember(v.s.z) * smoothstep(0.2, 0.0, d) * v.s.z * 0.3;
+  }
+  // Struck: only the side that took it lights, and only for a moment.
+  let w = v.k.y * v.k.y * mix(1.0, 0.45, F.lit.w);
+  let facing = sat(0.25 - dot(N.xz, v.hit) * 1.1);
+  c += vec3f(1.0, 0.93, 0.84) * w * facing * (0.03 + 1.3 * pow(1.0 - sat(dot(N, V)), 3.0));
+  return vec4f(min(c, vec3f(9.0)), 1.0);
 }
 
-// ---------------------------------------------------------------- the floor
+// ---------------------------------------------------------------- the floor: one great dial
 
 struct Ground { @builtin(position) at: vec4f, @location(0) p: vec2f };
 @vertex fn ground(@builtin(vertex_index) i: u32) -> Ground {
-  let p = corner(i) * 170.0 + F.player.xy;
+  let p = corner(i) * 190.0 + F.player.xy;
   return Ground(F.vp * vec4f(p.x, 0.0, p.y, 1.0), p);
 }
-@fragment fn ground_paint(v: Ground) -> @location(0) vec4f {
-  let p = v.p;
-  let uv = p / 34.0;
-  let g = textureSample(floor_map, rep, uv);
+struct Tile { edge: f32, out: vec2f, id: f32 };
+// Courses of stone laid in rings. Gives the distance to the nearest joint and which way it lies.
+fn laid(p: vec2f) -> Tile {
+  let r = length(p); let rad = p / max(r, 0.001); let tan_ = vec2f(-rad.y, rad.x);
+  let W = 5.6; let i = floor(r / W); let f = r - i * W;
+  var e = min(f, W - f); var o = rad * select(-1.0, 1.0, f > W * 0.5); var id = i * 57.0;
+  if (i > 0.5) {
+    let n = floor(TAU * (i + 0.5) * W / 7.6);
+    let s = (atan2(p.y, p.x) / TAU + 1.0) * n + h11(i * 7.3) ; let j = floor(s); let g = s - j;
+    let one = TAU * r / n;
+    id += j % n;
+    let ea = min(g, 1.0 - g) * one;
+    if (ea < e) { e = ea; o = tan_ * select(-1.0, 1.0, g > 0.5); }
+    // Some are cut again.
+    let h = h11(id * 1.9 + 3.0);
+    if (h > 0.62) {
+      let c = 0.36 + 0.3 * h11(id * 2.3); let d = (g - c) * one;
+      if (abs(d) < e) { e = abs(d); o = tan_ * -sign(d); }
+      id += 0.37 * step(c, g) + 900.0;
+    } else if (h > 0.4) {
+      let d = f - W * (0.38 + 0.24 * h11(id * 5.1));
+      if (abs(d) < e) { e = abs(d); o = rad * -sign(d); }
+      id += 0.71 * step(0.0, d) + 1700.0;
+    }
+  }
+  return Tile(e, o, id);
+}
+fn groove(d: f32, wide: f32, px: f32) -> f32 { return 1.0 - smoothstep(wide - px, wide + px, abs(d)); }
+// Stone under everything: base colour and the way its surface leans.
+struct Stone { base: vec3f, n: vec2f, rough: f32, hole: f32 };
+fn stone_at(p: vec2f, px: f32) -> Stone {
+  let fine = textureSample(floor_map, rep, p / 7.0);
+  let wide = textureSample(floor_map, rep, p * mat2x2f(0.8, 0.6, -0.6, 0.8) / 61.0);
+  let k = laid(p + (fine.xy - 0.5) * 0.05);
   let r = length(p);
-  let V = normalize(F.eye.xyz - vec3f(p.x, 0.0, p.y));
-  let suv = p / FLOOR + 0.5;
-  let e = 1.0 / 2048.0;
-  let s = textureSampleLevel(stain_map, lin, suv, 0.0);
+  let gap = 0.022 + 0.03 * wide.a;
+  let joint = 1.0 - smoothstep(gap - px * 0.5, gap + px, k.edge);
+  let worn = smoothstep(0.03 + 0.12 * fine.a, 0.0, k.edge - gap) * (1.0 - joint);
+  var n = (fine.xy - 0.5) * 0.42;
+  n += k.out * worn * 0.5 + (vec2f(h11(k.id * 3.1), h11(k.id * 7.7)) - 0.5) * 0.09;
+  // Ten hours cut across the rings, one for each minute, and two bands of dark inlay.
+  let a = atan2(p.y, p.x) / TAU * 10.0; let ha = (a - round(a)) / 10.0 * TAU * r;
+  let long = smoothstep(9.8, 10.0, r) * (1.0 - smoothstep(59.6, 59.8, r));
+  let hour = (groove(abs(ha) - 0.24, 0.045, px)) * long;
+  let ring = max(groove(r - 28.0, 0.16, px), max(groove(r - 28.75, 0.04, px), max(groove(r - 9.9, 0.1, px), groove(r - 56.0, 0.3, px))));
+  let cut = max(hour, ring);
+  let tone = 0.72 + 0.5 * h11(k.id) + (fine.a - 0.5) * 0.3 + (wide.a - 0.5) * 0.6;
+  var c = mix(vec3f(0.168, 0.17, 0.173), vec3f(0.205, 0.194, 0.178), h11(k.id * 4.4)) * max(tone, 0.2);
+  // Weather: rain streaks, lichen-dark hollows, pale dust in the wear.
+  c *= mix(1.0, 0.62, smoothstep(0.58, 0.8, wide.a) * 0.6);
+  c = mix(c, vec3f(0.3, 0.29, 0.268), worn * 0.4);
+  c = mix(c, vec3f(0.03, 0.029, 0.029), max(joint * 0.92, fine.b * 0.6));
+  c = mix(c, vec3f(0.052, 0.05, 0.05), cut * (0.72 + 0.28 * fine.a));
+  return Stone(c, n * (1.0 - cut * 0.6), mix(0.42, 0.3, cut) + 0.2 * h11(k.id * 9.1), max(joint, cut * 0.4));
+}
+@fragment fn ground_paint(v: Ground) -> @location(0) vec4f {
+  let p = v.p; let r = length(p);
+  let px = max(length(fwidth(p)), 0.002);
+  let P = vec3f(p.x, 0.0, p.y);
+  let V = normalize(F.eye.xyz - P);
+  let s = stone_at(p, px);
+  let fine = textureSample(floor_map, rep, p / 3.1);
+  let rag = (fine.a - 0.5) * 0.34 + (fine.x - 0.5) * 0.24;
+  // Fluid that has landed: wet and deep in the middle, thin and brown where it has dried back.
+  let suv = p / FLOOR + 0.5; let e = 1.0 / 4096.0;
+  let st = textureSampleLevel(stain_map, lin, suv + (fine.xy - 0.5) * 0.0011, 0.0);
   let sx = textureSampleLevel(stain_map, lin, suv + vec2f(e, 0.0), 0.0).r - textureSampleLevel(stain_map, lin, suv - vec2f(e, 0.0), 0.0).r;
   let sz = textureSampleLevel(stain_map, lin, suv + vec2f(0.0, e), 0.0).r - textureSampleLevel(stain_map, lin, suv - vec2f(0.0, e), 0.0).r;
-  let wet = smoothstep(0.1, 0.42, s.r);
-  let slab = g.xy * 2.0 - 1.0;
-  let N = normalize(vec3f(mix(slab * 0.34, vec2f(-sx, -sz) * 1.5 + slab * 0.03, wet), 1.0).xzy);
-  let R = reflect(-V, N);
-  let fr = 0.04 + 0.96 * pow(1.0 - sat(dot(N, V)), 4.0);
-  let crack = g.z;
-  let dry = vec3f(0.0085, 0.0092, 0.0112) * (0.3 + 1.4 * g.w) * (1.0 - 0.8 * crack);
-  let base = mix(dry, vec3f(0.007, 0.0016, 0.0016), wet);
-  let L = glow_at(p);
-  let D = toward(p, 0.0);
-  let shadow = 1.0 - textureSampleLevel(shade_map, lin, (p - F.lit.xy) / F.lit.z + 0.5, 0.0).r * 0.85;
-  var c = base * (0.9 + 1.6 * sat(dot(N, KEY))) * vec3f(0.62, 0.72, 0.95) * shadow;
-  c += env(R, mix(0.75, 0.08, wet)) * fr * mix(0.3, 1.2, wet) * mix(shadow, 1.0, 0.4);
-  c += pow(sat(dot(R, KEY)), 60.0) * wet * vec3f(0.6, 0.7, 0.9) * 0.6;
-  c += L * (base * 5.0 + 0.012) * (0.45 + 0.8 * sat(dot(N, D))) * mix(shadow, 1.0, 0.35);
-  c += L * pow(sat(dot(R, D)), 7.0) * mix(0.05, 0.4, wet) * (1.0 - crack * 0.6);
-  // Heat left in the fluid, brightest where it is thin.
-  let h = s.g * (0.75 + 0.5 * (1.0 - wet));
-  c += ember(min(h, 1.15)) * 0.5 * (0.6 + 0.4 * sin(p.x * 3.0 + sin(p.y * 4.0) * 2.0 + F.eye.w));
-  // The edge of the world: a lip of light, then nothing.
-  let lip = r - ARENA - 0.8 - (g.w - 0.5) * 1.6;
-  c *= 1.0 - smoothstep(-0.2, 3.5, lip);
-  c += exp(-abs(lip) * 5.0) * vec3f(0.07, 0.1, 0.15) * (0.6 + g.w);
+  let near = near_at(p);
+  let gx = near_at(p + vec2f(0.12, 0.0)).y - near.y; let gz = near_at(p + vec2f(0.0, 0.12)).y - near.y;
+  // Beyond the rim the tide stands open.
+  let shore = r - ARENA - 1.4 + (textureSample(floor_map, rep, p / 23.0).a - 0.5) * 5.0 + rag;
+  let sea = smoothstep(-0.12, 0.12, shore);
+  let pool = smoothstep(0.52, 0.6, near.y + rag * 0.5);
+  let wet = max(max(smoothstep(0.36, 0.44, st.r + rag * 0.55), pool), sea);
+  let dried = smoothstep(0.03, 0.3, st.r + rag * 0.35 * step(0.02, st.r)) * (1.0 - wet);
+  let t = F.eye.w;
+  let swell = vec2f(sin(p.x * 0.9 + t * 0.7 + 1.7 * sin(p.y * 0.5)) + 0.6 * sin(p.x * 2.3 - p.y * 1.6 + t * 1.3), sin(p.y * 1.1 - t * 0.6 + 1.5 * sin(p.x * 0.6)) + 0.6 * sin(p.y * 2.7 + p.x * 1.3 - t * 1.1)) * 0.035 * sea;
+  let lip = vec2f(-sx, -sz) * 1.6 + vec2f(-gx, -gz) * 1.1 * pool;
+  let N = normalize(vec3f(mix(s.n * 0.62, lip + swell + s.n * 0.06, wet), 1.0).xzy);
+  let sun = sun_at(P, vec3f(0.0, 1.0, 0.0), h21(floor(v.at.xy)));
+  let open = 1.0 - near.x * 0.85;
+  var m = Stuff(mix(s.base, s.base * vec3f(0.3, 0.24, 0.22), dried * 0.9), 0.035, mix(s.rough, 0.4, dried * 0.6));
+  if (wet > 0.5) { m = Stuff(mix(vec3f(0.0085, 0.0072, 0.0075), vec3f(0.085, 0.005, 0.0045), smoothstep(0.04, 0.4, st.g + rag * 0.3) * (1.0 - pool) * (1.0 - sea)), 0.05, 0.03); }
+  var c = lit(N, V, P, m, sun, open * (1.0 - 0.5 * s.hole * (1.0 - wet)));
+  // The tide hides the far side.
+  let haze = smoothstep(ARENA + 2.0, ARENA + 60.0, r);
+  c = mix(c, F.sky.rgb * 0.75, haze * 0.75);
+  c += ember(sat(st.g - 0.55) * 1.6);
   return vec4f(c, 1.0);
 }
 
-// ---------------------------------------------------------------- glass that flies
+// ---------------------------------------------------------------- standing stones
+
+struct Rock { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) k: vec2f };
+fn rock_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
+  var q = vec3f(pos.x * a.w, pos.y * b.y, pos.z * a.w);
+  q.x += q.y * b.w;
+  return vec3f(a.x, a.y, a.z) + vec3f(rot(-b.x) * q.xz, q.y).xzy;
+}
+@vertex fn rock(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Rock {
+  let p = rock_at(pos, a, b);
+  let n = normalize(vec3f(rot(-b.x) * (nrm.xz / a.w), nrm.y / b.y).xzy);
+  return Rock(F.vp * vec4f(p, 1.0), p, n, vec2f(b.z, part.y));
+}
+@vertex fn rock_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
+  return F.sunvp * vec4f(rock_at(pos, a, b), 1.0);
+}
+@fragment fn rock_paint(v: Rock) -> @location(0) vec4f {
+  let V = normalize(F.eye.xyz - v.p);
+  var N = normalize(v.n); if (dot(N, V) < 0.0) { N = -N; }
+  let side = select(v.p.xy, v.p.zy, abs(N.x) > abs(N.z));
+  let q = select(side, v.p.xz, N.y > 0.7);
+  let f = textureSample(floor_map, rep, q / 6.0 + v.k.x); let g = textureSample(floor_map, rep, q / 27.0 + v.k.x * 3.0);
+  N = normalize(N + vec3f(f.x - 0.5, 0.0, f.y - 0.5) * 0.7);
+  // The tide has been higher than this.
+  let mark = smoothstep(1.1, 0.7, v.p.y + (f.a - 0.5) * 0.8);
+  let tone = 0.75 + (f.a - 0.5) * 0.5 + (g.a - 0.5) * 0.9 + 0.2 * v.k.x;
+  let base = mix(vec3f(0.225, 0.214, 0.198) * max(tone, 0.25) * (1.0 - f.b * 0.5), vec3f(0.012), mark);
+  let sun = sun_at(v.p, N, h21(floor(v.at.xy)));
+  let open = mix(1.0 - 0.8 * near_at(v.p.xz).x, 1.0, sat(v.p.y));
+  return vec4f(lit(N, V, v.p, Stuff(base, 0.04, mix(0.75, 0.08, mark)), sun, open), 1.0);
+}
+
+// ---------------------------------------------------------------- pieces that fly
 
 struct Bit { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) k: vec3f };
 fn axis_turn(v: vec3f, k: vec3f, a: f32) -> vec3f { let c = cos(a); return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c); }
+fn chip_axis(s: f32) -> vec3f { return normalize(vec3f(h11(s) - 0.5, (h11(s + 3.1) - 0.5) * 0.5, h11(s + 7.7) - 0.5) + vec3f(0.001)); }
+fn chip_size(s: f32) -> vec3f { return vec3f(0.8 + h11(s + 1.0) * 0.5, 0.85 + h11(s + 2.0) * 0.4, 0.75 + h11(s + 4.0) * 0.55); }
 @vertex fn chip(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Bit {
+  let s = b.y * 97.0; let k = chip_axis(s); let g = chip_size(s);
+  let p = a.xyz + axis_turn(pos * g, k, b.x) * a.w;
+  return Bit(F.vp * vec4f(p.x, max(p.y, 0.004), p.z, 1.0), p, axis_turn(nrm / g, k, b.x), vec3f(b.z, part.y, b.y));
+}
+@vertex fn chip_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
   let s = b.y * 97.0;
-  let k = normalize(vec3f(h11(s) - 0.5, h11(s + 3.1) - 0.3, h11(s + 7.7) - 0.5));
-  let g = vec3f(1.3 + h11(s + 1.0) * 1.8, 0.8 + h11(s + 2.0) * 1.5, 1.2 + h11(s + 4.0) * 1.4);
-  let w = axis_turn((pos - vec3f(0.0, 0.32, 0.0)) * g, k, b.x) * a.w * 1.15;
-  let p = a.xyz + w;
-  return Bit(F.vp * vec4f(p, 1.0), p, axis_turn(nrm / g, k, b.x), vec3f(b.z, part.y, b.y));
+  return F.sunvp * vec4f(a.xyz + axis_turn(pos * chip_size(s), chip_axis(s), b.x) * a.w, 1.0);
 }
 @fragment fn chip_paint(v: Bit) -> @location(0) vec4f {
-  let N = normalize(v.n);
   let V = normalize(F.eye.xyz - v.p);
-  var c = gloss(N, V, v.p, vec3f(0.014, 0.014, 0.02), 0.1);
-  c += ember(v.k.x * (0.55 + 0.6 * pow(1.0 - sat(dot(N, V)), 1.5))) * 1.15;
+  var N = normalize(v.n); if (dot(N, V) < 0.0) { N = -N; }
+  let sun = sun_at(v.p, N, 0.3);
+  let open = mix(1.0 - 0.7 * near_at(v.p.xz).x, 1.0, sat(v.p.y));
+  if (v.k.x < 0.0) {
+    // A piece of the floor, not of them.
+    return vec4f(lit(N, V, v.p, Stuff(vec3f(0.27, 0.255, 0.23) * (0.75 + 0.5 * v.k.z), 0.04, 0.8), sun, open), 1.0);
+  }
+  var m = GLASS; if (v.k.y > 0.02) { m = Stuff(vec3f(0.02, 0.014, 0.013), 0.06, 0.12); }
+  var c = lit(N, V, v.p, m, sun, open);
+  // The torn faces were inside a moment ago.
+  let h = v.k.x * v.k.x;
+  c += ember(h * (0.25 + 0.85 * v.k.y)) * 1.2 * smoothstep(0.1, 1.0, v.k.y);
   return vec4f(c, 1.0);
 }
 
-// ---------------------------------------------------------------- the player and the glass that serves
+// ---------------------------------------------------------------- you
 
-struct Solid { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) q: vec3f, @location(2) k: f32 };
-fn figure_at(pos: vec3f, vel: vec2f) -> vec3f {
-  var q = pos;
-  let hem = pow(sat(1.0 - pos.y / 1.4), 1.6);
-  let a = atan2(pos.x, pos.z);
-  q = vec3f(q.xz * (1.0 + hem * 0.13 * sin(a * 5.0 + F.eye.w * 3.0)), q.y).xzy;
-  q.y += hem * 0.07 * sin(a * 3.0 - F.eye.w * 4.0) + 0.16 + 0.05 * sin(F.eye.w * 2.1);
-  // The cloth trails; the head leads.
-  let drag = vel * (0.014 * pos.y - 0.052 * hem);
-  return vec3f(q.x + drag.x, q.y, q.z + drag.y);
+struct Solid { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) q: vec3f, @location(3) k: vec3f };
+fn figure_at(pos: vec3f, part: f32, vel: vec2f, f: vec2f) -> vec3f {
+  let t = F.eye.w; let go = min(length(vel) / 7.0, 1.3);
+  let r = vec2f(f.y, -f.x);
+  var q = pos; let ph = t * 11.0;
+  let low = sat(1.0 - pos.y / 1.2) * step(part, 0.5);
+  if (part > 3.5) { return vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z); }
+  // The coat streams and snaps; its train is always a beat late.
+  let l = low * low; let back = sat(-pos.z * 2.5);
+  q.z -= l * (0.3 + 0.75 * back) * go + l * 0.04 * sin(t * 2.1);
+  q.x += l * (0.05 + 0.12 * back) * sin(t * 6.0 + pos.z * 6.0) * (0.3 + go);
+  q.y += l * back * (0.3 * go + 0.07 * sin(t * 9.0 + pos.x * 7.0) * go);
+  q.x *= 1.0 + 0.12 * l * go;
+  q.z += go * 0.16 * pos.y * pos.y * 0.5;
+  q.y += 0.03 * abs(sin(ph)) * go + 0.012 * sin(t * 2.0) * pos.y;
+  return vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z);
 }
+const TALL = 1.24;
 @vertex fn figure(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
   let f = vec2f(sin(b.w), cos(b.w)); let r = vec2f(f.y, -f.x);
-  let l = vec3f(r.x * pos.x + f.x * pos.z, pos.y, r.y * pos.x + f.y * pos.z);
-  let p = figure_at(l, b.xy) * vec3f(1.08) + vec3f(a.x, 0.0, a.z);
-  return Solid(F.vp * vec4f(p, 1.0), p, pos, a.w);
+  let p = figure_at(pos, part.x, b.xy, f) * TALL + vec3f(a.x, 0.0, a.z);
+  let n = vec3f(r.x * nrm.x + f.x * nrm.z, nrm.y, r.y * nrm.x + f.y * nrm.z);
+  return Solid(F.vp * vec4f(p, 1.0), p, n, pos, vec3f(a.w, part));
 }
-@fragment fn figure_paint(v: Solid) -> @location(0) vec4f {
-  let N = normalize(cross(dpdy(v.p), dpdx(v.p)));
+@vertex fn figure_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
+  return F.sunvp * vec4f(figure_at(pos, part.x, b.xy, vec2f(sin(b.w), cos(b.w))) * TALL + vec3f(a.x, 0.0, a.z), 1.0);
+}
+fn figure_look(v: Solid) -> vec3f {
   let V = normalize(F.eye.xyz - v.p);
-  let n = select(N, -N, dot(N, V) < 0.0);
-  let fr = pow(1.0 - sat(dot(n, V)), 2.5);
-  let cloth = mix(vec3f(0.07, 0.085, 0.11), vec3f(0.4, 0.45, 0.52), smoothstep(0.1, 1.5, v.q.y));
-  var c = cloth * (0.2 + 1.5 * sat(dot(n, KEY)) + 0.2 * sat(n.y));
-  c += env(reflect(-V, n), 0.3) * 0.5 + fr * vec3f(0.35, 0.62, 0.9) * 0.9;
-  c += glow_at(v.p.xz) * vec3f(0.3);
-  let face = exp(-pow(length(v.q - vec3f(0.0, 1.76, 0.2)) * 6.5, 2.0));
-  c += vec3f(0.55, 0.9, 1.2) * face * 1.6;
-  c = mix(c, vec3f(1.6, 0.14, 0.1), F.player.z * 0.7);
-  return vec4f(c * v.k, 1.0);
+  var N = normalize(v.n); if (dot(N, V) < 0.0) { N = -N; }
+  if (v.k.y > 3.5) { return sky_in(reflect(-V, N), 0.1) * 0.9 + F.sunc.rgb * (0.25 + 0.6 * sat(dot(N, F.sun.xyz))); }
+  if (v.k.y > 2.5) { return lit(N, V, v.p, Stuff(vec3f(0.02, 0.019, 0.021), 0.05, 0.35), 1.0, 0.8); }
+  let base = vec3f(0.6, 0.575, 0.53) * mix(0.75, 1.0, sat(v.q.y));
+  let sun = mix(0.45, 1.0, sun_at(v.p, N, 0.2));
+  var c = lit(N, V, v.p, Stuff(base, 0.035, 0.8), sun, mix(0.3, 1.0, v.k.z) * 1.4);
+  c += base * 0.16;
+  return c * mix(vec3f(1.0), vec3f(1.1, 0.22, 0.17), F.player.z * 0.85);
 }
-// Shown through whatever stands in front, so you never lose yourself.
-@fragment fn figure_ghost(v: Solid) -> @location(0) vec4f { return vec4f(vec3f(0.42, 0.68, 0.9) * 0.62, 0.72) * v.k; }
+@fragment fn figure_paint(v: Solid) -> @location(0) vec4f { return vec4f(figure_look(v), 1.0); }
+// A dark line drawn around you.
+@vertex fn figure_hull(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
+  let f = vec2f(sin(b.w), cos(b.w)); let r = vec2f(f.y, -f.x);
+  let p = figure_at(pos, part.x, b.xy, f) * TALL + vec3f(a.x, 0.0, a.z);
+  let n = vec3f(r.x * nrm.x + f.x * nrm.z, nrm.y, r.y * nrm.x + f.y * nrm.z);
+  var o = F.vp * vec4f(p, 1.0); let m = F.vp * vec4f(p + n * 0.1, 1.0);
+  let d = m.xy / m.w - o.xy / o.w;
+  o = vec4f(o.xy + normalize(d * F.res.xy + vec2f(0.0001)) / F.res.xy * 2.0 * max(F.res.y / 900.0, 0.9) * o.w, o.z + 0.012 * o.w * 0.1, o.w);
+  return o;
+}
+@fragment fn hull_paint() -> @location(0) vec4f { return vec4f(0.006, 0.006, 0.007, 1.0); }
 
-@vertex fn blade(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
+// ---------------------------------------------------------------- what serves you
+
+fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
   let s = b.z; let ang = b.x;
-  let out = vec2f(sin(ang), cos(ang)); let tan = vec2f(cos(ang), -sin(ang)) * b.y;
-  let q = vec3f(pos.x * 1.15, pos.y * 1.6, pos.z * 1.35 + 0.05) * s;
-  let xz = a.xz + out * (a.w + q.z) + tan * q.x;
-  let p = vec3f(xz.x, a.y + q.y + 0.06 * sin(F.eye.w * 6.0 + ang), xz.y);
-  return Solid(F.vp * vec4f(p, 1.0), p, pos, 1.0);
+  let out = vec2f(sin(ang), cos(ang)); let tan_ = vec2f(cos(ang), -sin(ang)) * b.y;
+  let q = vec3f(pos.x * 1.3, pos.y * 1.25, pos.z * 1.5 + 0.05) * s;
+  let xz = a.xz + out * (a.w + q.z) + tan_ * q.x;
+  return vec3f(xz.x, a.y + q.y + q.z * 0.12, xz.y);
+}
+@vertex fn blade(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
+  let p = blade_at(pos, a, b);
+  return Solid(F.vp * vec4f(p, 1.0), p, nrm, pos, vec3f(1.0, part));
+}
+@vertex fn blade_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
+  return F.sunvp * vec4f(blade_at(pos, a, b), 1.0);
 }
 @fragment fn blade_paint(v: Solid) -> @location(0) vec4f {
-  let N = normalize(cross(dpdy(v.p), dpdx(v.p)));
   let V = normalize(F.eye.xyz - v.p);
-  let n = select(N, -N, dot(N, V) < 0.0);
-  let fr = pow(1.0 - sat(dot(n, V)), 2.0);
-  let edge = smoothstep(0.1, 0.42, v.q.z + v.q.x * v.q.x * 0.62);
-  var c = env(reflect(-V, n), 0.05) * 1.3 + vec3f(0.05, 0.075, 0.1) + fr * vec3f(0.3, 0.45, 0.6);
-  c += edge * edge * vec3f(0.7, 0.95, 1.15) * 1.5;
+  var N = normalize(cross(dpdy(v.p), dpdx(v.p))); if (dot(N, V) < 0.0) { N = -N; }
+  let edge = v.q.z + v.q.x * v.q.x * 0.62;
+  let brushed = 0.9 + 0.1 * sin(edge * 260.0);
+  var c = sky_in(reflect(-V, N), 0.25) * vec3f(0.86, 0.92, 1.0) * 0.5 * brushed;
+  let H = normalize(V + F.sun.xyz);
+  c += F.sunc.rgb * (pow(sat(dot(N, H)), 60.0) * 1.6 + 0.3 * sat(dot(N, F.sun.xyz)));
+  c = mix(c * mix(0.18, 0.6, sat(edge * 3.0 + 0.4)), c + 0.55, smoothstep(0.25, 0.33, edge));
+  c += flash_at(v.p.xz) * 0.25;
   return vec4f(c, 1.0);
 }
 @vertex fn gem(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Bit {
-  let s = a.w; let w = F.eye.w * 2.4 + b.x * TAU;
-  var q = vec3f(pos.x * 0.62, pos.y * 1.25, pos.z * 0.62) * s;
-  q = vec3f(rot(w) * q.xz, q.y).xzy;
+  let s = a.w; let w = F.eye.w * 1.6 + b.x * TAU;
+  let q = vec3f(rot(w) * (pos.xz * 0.6 * s), pos.y * 1.35 * s).xzy;
   let m = vec3f(rot(w) * nrm.xz, nrm.y).xzy;
-  let p = a.xyz + q + vec3f(0.0, 0.1 + 0.08 * sin(F.eye.w * 3.0 + b.x * 50.0), 0.0);
-  return Bit(F.vp * vec4f(p, 1.0), p, m, vec3f(b.y, 0.0, b.x));
+  let p = a.xyz + q + vec3f(0.0, 0.14 + 0.06 * sin(F.eye.w * 3.0 + b.x * 50.0), 0.0);
+  return Bit(F.vp * vec4f(p, 1.0), p, m, vec3f(b.y, b.z, b.x));
 }
 @fragment fn gem_paint(v: Bit) -> @location(0) vec4f {
   let N = normalize(v.n); let V = normalize(F.eye.xyz - v.p);
   let rich = smoothstep(2.0, 12.0, v.k.x);
-  let tint = mix(vec3f(0.1, 0.95, 0.6), vec3f(0.65, 1.0, 0.55), rich);
-  var c = tint * (0.25 + 0.85 * pow(sat(dot(N, V)), 2.0)) + env(reflect(-V, N), 0.05);
-  c += pow(1.0 - sat(dot(N, V)), 3.0) * tint * 1.4;
+  let base = mix(vec3f(0.06, 0.5, 0.42), vec3f(0.12, 0.62, 0.72), rich);
+  var c = lit(N, V, v.p, Stuff(base, 0.08, 0.1), 1.0, 1.0);
+  // Light goes in one side and out the other.
+  c += base * F.sunc.rgb * 0.35 * sat(0.3 - dot(N, F.sun.xyz)) + base * step(0.001, v.k.y) * 0.8;
   return vec4f(c, 1.0);
+}
+@vertex fn needle(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
+  let f = normalize(b.xz); let r = vec2f(f.y, -f.x);
+  let q = vec3f(pos.x * 0.055, pos.y * 0.055, pos.z * 0.62 - 0.2);
+  let p = a.xyz + vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z);
+  return Solid(F.vp * vec4f(p, 1.0), p, nrm, pos, vec3f(1.0, part));
+}
+@fragment fn needle_paint(v: Solid) -> @location(0) vec4f {
+  return vec4f(vec3f(1.9, 1.95, 2.0) * (0.55 + 0.65 * sat(v.q.z + 0.4)), 1.0);
 }
 
 // ---------------------------------------------------------------- fluid in the air, made whole
 
 struct Wet { @location(0) c: vec4f, @builtin(frag_depth) z: f32 };
 @fragment fn fluid(v: Quad) -> Wet {
-  let t = textureSampleLevel(fluid_map, lin, v.uv, 0.0);
-  let a = smoothstep(0.26, 0.4, t.r);
+  let f = textureSampleLevel(fluid_map, lin, v.uv, 0.0);
+  let a = smoothstep(0.3, 0.42, f.r);
   if (a < 0.01) { discard; }
   let px = 1.0 / vec2f(textureDimensions(fluid_map));
   let dx = textureSampleLevel(fluid_map, lin, v.uv + vec2f(px.x, 0.0), 0.0).r - textureSampleLevel(fluid_map, lin, v.uv - vec2f(px.x, 0.0), 0.0).r;
   let dy = textureSampleLevel(fluid_map, lin, v.uv + vec2f(0.0, px.y), 0.0).r - textureSampleLevel(fluid_map, lin, v.uv - vec2f(0.0, px.y), 0.0).r;
   let bk = cross(F.right.xyz, F.up.xyz);
-  let k = 2.6 / (0.5 + t.r);
+  let k = 3.4 / (0.45 + f.r);
   let N = normalize(F.right.xyz * (-dx * k) + F.up.xyz * (dy * k) + bk);
-  let z = t.b / t.a * 100.0;
+  let z = f.b / f.a * 100.0;
   let ndc = vec2f(v.uv.x * 2.0 - 1.0, 1.0 - v.uv.y * 2.0);
   let dir = -bk + F.right.xyz * ndc.x * 0.3346 * F.res.x / F.res.y + F.up.xyz * ndc.y * 0.3346;
   let p = F.eye.xyz + dir * z;
-  let heat = t.g / t.a;
-  var c = gloss(N, normalize(-dir), p, vec3f(0.016, 0.003, 0.003), 0.03);
-  let thin = 1.0 - smoothstep(0.35, 1.5, t.r);
-  // Molten where it is thin or fresh, black where it has gathered.
-  c += ember(heat * heat * (0.35 + 0.95 * thin)) * 0.9;
+  let heat = f.g / f.a;
+  let thin = 1.0 - smoothstep(0.34, 0.9, f.r);
+  var c = lit(N, normalize(-dir), p, OIL, sun_at(p, N, 0.4), 1.0);
+  // Only the torn edge was ever hot, and not for long.
+  c += ember(heat * heat * (0.25 + 0.85 * thin)) * 0.8;
+  // Thin sheets let a little of the sun through, the colour of old wine.
+  c += F.sunc.rgb * vec3f(0.018, 0.002, 0.0015) * thin;
   let far = 260.0; let near = 3.0;
   return Wet(vec4f(c, 1.0) * a, clamp((far * z - near * far) / ((far - near) * z), 0.0, 1.0));
 }
 
-// ---------------------------------------------------------------- light that isn't solid
+// ---------------------------------------------------------------- dust, mist and fire
+
+struct Puff { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) p: vec3f, @location(2) @interpolate(flat) k: vec4f };
+@vertex fn puff(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Puff {
+  let q = corner(i); let grow = select(1.0 + 1.5 * sqrt(b.z), 0.7 + 1.1 * sqrt(b.z), b.w > 1.5);
+  let w = rot(b.x) * q * a.w * grow;
+  let p = a.xyz + F.right.xyz * w.x + F.up.xyz * w.y;
+  return Puff(F.vp * vec4f(p, 1.0), q, p, b);
+}
+@fragment fn puff_paint(v: Puff) -> @location(0) vec4f {
+  let cell = vec2f(floor(v.k.y * 2.0), floor(fract(v.k.y * 7.3) * 2.0));
+  let f = textureSampleLevel(smoke_map, lin, (v.uv * 0.485 + 0.5 + cell) * 0.5, 0.0);
+  let age = v.k.z;
+  let d = smoothstep(age * 0.75, age * 0.75 + 0.42, f.r) * (1.0 - age) * sat(v.p.y * 1.7 + 0.25);
+  if (d < 0.004) { discard; }
+  let n2 = rot(v.k.x) * (f.gb * 2.0 - 1.0);
+  let N = normalize(F.right.xyz * n2.x + F.up.xyz * n2.y + cross(F.right.xyz, F.up.xyz) * 0.7);
+  let wrap = sat(dot(N, F.sun.xyz) * 0.6 + 0.4);
+  let day = F.sunc.rgb * wrap * 0.85 + F.sky.rgb * 0.8 + flash_at(v.p.xz) * 0.6;
+  if (v.k.w < 0.5) { let al = d * 0.45; return vec4f(vec3f(0.25, 0.235, 0.212) * day * al, al); }
+  if (v.k.w < 1.5) { let al = d * 0.6; return vec4f(vec3f(0.014, 0.011, 0.012) * day * al, al); }
+  let hot = sat(1.25 - age * 2.1) * (0.4 + 0.9 * f.r);
+  let al = d * 0.85;
+  return vec4f((ember(hot * 1.35) * 1.4 + vec3f(0.035, 0.03, 0.028) * day) * al, al * mix(1.0, 0.7, hot));
+}
+
+// ---------------------------------------------------------------- lines and light
 
 struct Ray { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) k: vec4f };
 fn streak(p: vec3f, vel: vec3f, q: vec2f, long: f32, wide: f32) -> vec3f {
@@ -357,119 +565,141 @@ fn streak(p: vec3f, vel: vec3f, q: vec2f, long: f32, wide: f32) -> vec3f {
 }
 @vertex fn spark(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
-  let p = streak(a.xyz, b.xyz, q, a.w * 1.5 + length(b.xyz) * 0.018, a.w * 1.5);
-  return Ray(F.vp * vec4f(p, 1.0), q, vec4f(1.0, 0.5, 0.17, 1.0) * 5.0);
+  let p = streak(a.xyz, b.xyz, q, a.w * 1.5 + length(b.xyz) * 0.009, a.w);
+  return Ray(F.vp * vec4f(p, 1.0), q, vec4f(4.2, 1.0, 0.16, 1.0));
+}
+@fragment fn spark_paint(v: Ray) -> @location(0) vec4f {
+  let a = sat((1.0 - abs(v.uv.x)) * 2.0) * sat((1.0 - abs(v.uv.y)) * 2.0); return vec4f(v.k.rgb, 1.0) * a;
 }
 @vertex fn shot(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
-  let p = streak(a.xyz - b.xyz * 0.013, b.xyz, q, 0.85, 0.12);
-  return Ray(F.vp * vec4f(p, 1.0), q, vec4f(0.6, 0.88, 1.15, 1.0) * 5.0 * sat(b.w * 12.0));
+  let p = streak(a.xyz - b.xyz * 0.036, b.xyz, q, 1.35, 0.07);
+  return Ray(F.vp * vec4f(p, 1.0), q, vec4f(0.95, 0.97, 1.0, 1.0));
 }
-@fragment fn ray(v: Ray) -> @location(0) vec4f {
-  let x = 1.0 - abs(v.uv.x); let y = 1.0 - abs(v.uv.y);
-  return vec4f(v.k.rgb * x * y * y, 0.0);
+@fragment fn shot_paint(v: Ray) -> @location(0) vec4f {
+  let a = pow(sat(v.uv.x * 0.5 + 0.5), 1.6) * sat((1.0 - abs(v.uv.y)) * 1.6) * 0.42; return vec4f(v.k.rgb, 1.0) * a;
 }
 
 struct Arc { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) k: f32 };
 @vertex fn bolt(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Arc {
   let n = 15.0;
   let s = floor(f32(i) * 0.5) / n; let side = f32(i & 1u) * 2.0 - 1.0;
-  let p0 = vec3f(a.x, 0.9, a.y); let p1 = vec3f(a.z, 0.8, a.w);
+  let p0 = vec3f(a.x, 0.95, a.y); let p1 = vec3f(a.z, 0.75, a.w);
   let d = p1 - p0; let l = length(d);
   let across = normalize(cross(d, vec3f(0.0, 1.0, 0.0)) + vec3f(0.0001));
-  let beat = floor(F.right.w * 34.0) + b.y;
-  let j = s * n;
+  let beat = floor(F.right.w * 34.0) + b.y; let j = s * n;
   let kink = (h11(j * 1.7 + beat * 3.1) - 0.5) * 2.0 + sin(j * 0.9 + beat) * 0.6;
   let lift = (h11(j * 2.3 + beat * 5.3) - 0.5) * 2.0;
   let env_ = sin(s * 3.14159);
-  let p = p0 + d * s + across * kink * env_ * (0.16 + l * 0.055) + vec3f(0.0, (lift * 0.35 + 0.5) * env_ * 0.7, 0.0);
-  let clip = F.vp * vec4f(p, 1.0);
-  let q = F.vp * vec4f(p + d / max(l, 0.01) * 0.1, 1.0);
+  let p = p0 + d * s + across * kink * env_ * (0.14 + l * 0.05) + vec3f(0.0, (lift * 0.35 + 0.5) * env_ * 0.7, 0.0);
+  let clip = F.vp * vec4f(p, 1.0); let q = F.vp * vec4f(p + d / max(l, 0.01) * 0.1, 1.0);
   let asp = F.res.x / F.res.y;
   var u = (q.xy / q.w - clip.xy / clip.w) * vec2f(asp, 1.0);
-  u = normalize(u + vec2f(0.00001)); 
-  let wide = b.z * 0.42 * (1.0 - b.x * 0.6);
+  u = normalize(u + vec2f(0.00001));
+  let wide = b.z * 0.3;
   let off = vec2f(-u.y / asp, u.x) * side * wide / clip.w * 2.99;
-  return Arc(clip + vec4f(off * clip.w, 0.0, 0.0), vec2f(s, side), (1.0 - b.x) * (1.0 - b.x));
+  return Arc(clip + vec4f(off * clip.w, 0.0, 0.0), vec2f(s, side), b.x);
 }
 @fragment fn bolt_paint(v: Arc) -> @location(0) vec4f {
-  let d = abs(v.uv.y);
-  let core = smoothstep(0.24, 0.04, d); let halo = pow(1.0 - d, 3.0);
-  return vec4f((vec3f(0.95, 0.95, 1.2) * core * 6.0 + vec3f(0.4, 0.32, 1.1) * halo * 1.5) * v.k, 0.0);
+  // White for a blink, then a thin dying thread.
+  let d = abs(v.uv.y); let a = v.k;
+  let wide = mix(0.34, 0.1, sat(a * 2.4));
+  let core = smoothstep(wide, wide * 0.45, d);
+  let halo = pow(1.0 - d, 2.5) * (1.0 - sat(a * 1.8)) * 0.4;
+  let k = 1.0 - smoothstep(0.45, 1.0, a);
+  return vec4f((mix(vec3f(3.6, 3.7, 4.2), vec3f(0.95, 0.9, 1.5), sat(a * 2.0)) * core + vec3f(0.42, 0.38, 0.95) * halo) * k, core * k);
 }
 @vertex fn trail(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Arc {
   let s = floor(f32(i) * 0.5) / 17.0; let side = f32(i & 1u);
-  let ang = b.x - b.y * s * 1.25;
-  let r = a.w + mix(-0.12, 0.62, side) * b.z * (1.0 - s * 0.55);
-  let p = vec3f(a.x + sin(ang) * r, a.y, a.z + cos(ang) * r);
+  let ang = b.x + b.y * (0.24 * b.z - s * 1.0) ;
+  let r = a.w + mix(0.0, 0.66, side) * b.z * (1.0 - s * 0.2);
+  let p = vec3f(a.x + sin(ang) * r, a.y - 0.02, a.z + cos(ang) * r);
   return Arc(F.vp * vec4f(p, 1.0), vec2f(s, side), 1.0);
 }
 @fragment fn trail_paint(v: Arc) -> @location(0) vec4f {
-  let k = pow(1.0 - v.uv.x, 2.0) * pow(v.uv.y, 2.5);
-  return vec4f(vec3f(0.35, 0.6, 0.85) * k * 0.5, 0.0);
+  let k = pow(1.0 - v.uv.x, 2.2) * pow(v.uv.y, 3.0) * 0.5;
+  return vec4f(vec3f(0.9, 0.95, 1.0) * k, k);
 }
 
-// The blast: a mark on the floor, a gathering, a front.
-struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) k: vec4f, @location(2) @interpolate(flat) seed: f32 };
+// ---------------------------------------------------------------- the collapse
+
+struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) p: vec3f, @location(2) @interpolate(flat) k: vec4f, @location(3) @interpolate(flat) seed: f32 };
 @vertex fn nova(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Pool {
-  let q = corner(i) * 1.25;
-  var p = vec3f(a.x + q.x * a.w, 0.06, a.z + q.y * a.w);
-  if (b.x < 0.5) { p = a.xyz + (F.right.xyz * q.x + F.up.xyz * q.y) * 0.9; }
-  return Pool(F.vp * vec4f(p, 1.0), q, vec4f(b.xyz, a.w), a.x + a.z);
+  let q = corner(i) * 1.15; let k = select(1.0, 0.0, b.x < 0.5);
+  let p = vec3f(a.x + q.x * a.w * k, 0.05, a.z + q.y * a.w * k);
+  return Pool(F.vp * vec4f(p, 1.0), q, p, vec4f(b.xyz, a.w), a.x + a.z);
 }
 @fragment fn nova_paint(v: Pool) -> @location(0) vec4f {
   let d = length(v.uv); let a = atan2(v.uv.y, v.uv.x);
-  if (v.k.x < 0.5) {
-    let g = exp(-d * d * 14.0) * 5.0 + exp(-d * d * 3.5) * 0.7;
-    return vec4f(vec3f(1.0, 0.72, 0.42) * g * v.k.z * step(d, 1.2), 0.0);
-  }
   if (v.k.x < 1.5) {
-    let k = v.k.y;
-    let spin = a * 7.0 + log(d + 0.02) * 9.0 + F.eye.w * 16.0;
-    let arm = pow(0.5 + 0.5 * sin(spin), 6.0) + 0.6 * pow(0.5 + 0.5 * sin(spin * 1.7 + v.seed), 9.0);
-    let fall = smoothstep(1.0, 0.12, d) * smoothstep(0.05, 0.22, d);
-    let rim = exp(-pow((d - mix(1.0, 0.16, k * k)) * 26.0, 2.0));
-    let hole = exp(-d * d * mix(60.0, 150.0, k));
-    return vec4f(vec3f(1.0, 0.5, 0.18) * (arm * fall * k * 1.3 + rim * (0.35 + 1.8 * k)) + vec3f(1.0, 0.86, 0.66) * hole * k * k * 9.0, 0.0);
+    // Light goes first, then dust, dragged round and in.
+    let k = v.k.y; let swirl = a + log(d + 0.03) * 2.3 + F.eye.w * 9.0;
+    let f = textureSampleLevel(floor_map, rep, vec2f(swirl / TAU * 3.0, log(d + 0.03) * 0.35 + F.eye.w * 1.9), 0.0);
+    let dust = smoothstep(0.5, 0.78, f.a) * smoothstep(1.0, 0.5, d) * smoothstep(0.02, 0.2, d) * k;
+    let dark = smoothstep(1.0, 0.15, d) * (0.25 + 0.5 * k) * sat(k * 5.0);
+    let al = max(dark, dust * 0.6);
+    return vec4f(vec3f(0.24, 0.225, 0.2) * (F.sunc.rgb * 0.6 + F.sky.rgb) * dust * 0.6, al);
   }
   let f = v.k.y;
-  let front = exp(-pow((d - f) * 9.0, 2.0)) * step(d, f + 0.3);
-  let wake = smoothstep(f, 0.0, d) * (1.0 - f);
-  let jag = 0.75 + 0.25 * sin(a * 23.0 + v.seed) * sin(a * 9.0);
-  return vec4f((vec3f(1.0, 0.62, 0.3) * front * 5.5 * jag + vec3f(1.0, 0.72, 0.45) * wake * 2.2) * mix(1.0, 0.45, F.lit.w) * (1.0 - f * f * 0.6), 0.0);
+  let front = exp(-pow((d - f) * 16.0, 2.0)) * (1.0 - f);
+  let blow = pow(sat(1.0 - f * 3.2), 2.0) * smoothstep(1.0, 0.0, d) * mix(1.0, 0.3, F.lit.w);
+  return vec4f(vec3f(1.0, 0.95, 0.88) * front * 1.1 + vec3f(5.5, 3.6, 2.0) * blow, sat(front * 0.8 + blow));
+}
+// The thing itself: a small black sun with a hot rim.
+@vertex fn seed(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Pool {
+  let q = corner(i) * 1.6; let k = select(0.34, 0.34 + 0.55 * b.y * b.y, b.x > 0.5) * step(b.x, 1.5) * b.z;
+  let p = a.xyz + (F.right.xyz * q.x + F.up.xyz * q.y) * k + vec3f(0.0, 0.2, 0.0);
+  return Pool(F.vp * vec4f(p, 1.0), q, p, vec4f(b.xyz, a.w), a.x + a.z);
+}
+@fragment fn seed_paint(v: Pool) -> @location(0) vec4f {
+  let d = length(v.uv); let disc = 1.0 - smoothstep(0.97, 1.0, d);
+  let k = select(0.35, 0.35 + v.k.y, v.k.x > 0.5);
+  let rim = exp(-pow((d - 1.03) * mix(14.0, 9.0, k), 2.0)) * k;
+  let z = sqrt(max(1.0 - d * d, 0.0));
+  let N = F.right.xyz * v.uv.x + F.up.xyz * v.uv.y + cross(F.right.xyz, F.up.xyz) * z;
+  let V = normalize(F.eye.xyz - v.p);
+  let c = lit(normalize(N + 0.0001), V, v.p, OIL, 1.0, 1.0) * select(1.0, 1.0 - v.k.y, v.k.x > 0.5);
+  return vec4f(c * disc + vec3f(4.2, 1.9, 0.7) * rim, max(disc, rim));
 }
 
-// Danger: a flat, hard-edged disc unlike anything else on screen, drawn over everything.
+// ---------------------------------------------------------------- danger and you, over everything
+
+// Danger: a molten bead in a black collar, dragging a short dark smear.
 @vertex fn orb(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
-  let p = a.xyz + (F.right.xyz * q.x + F.up.xyz * q.y) * a.w * 2.1;
-  return Ray(F.vp * vec4f(p, 1.0), q, vec4f(b.x, b.z, b.w, a.x));
+  let d = vec2f(dot(b.xyz, F.right.xyz), dot(b.xyz, F.up.xyz)); let u = d / max(length(d), 0.001);
+  let w = u * (q.x * 2.0 - 1.0) + vec2f(-u.y, u.x) * q.y;
+  let p = a.xyz + (F.right.xyz * w.x + F.up.xyz * w.y) * a.w * 1.55;
+  return Ray(F.vp * vec4f(p, 1.0), vec2f(q.x * 2.0 - 1.0, q.y), vec4f(a.x, u, 0.0));
 }
 @fragment fn orb_paint(v: Ray) -> @location(0) vec4f {
-  let d = length(v.uv);
-  let beat = 0.5 + 0.5 * sin(F.eye.w * 14.0 + v.k.w);
-  let body = 1.0 - smoothstep(0.52, 0.58, d);
-  let line = 1.0 - smoothstep(0.72, 0.8, d);
-  let white = 1.0 - smoothstep(0.2 + 0.08 * beat, 0.3 + 0.08 * beat, d);
-  var c = vec3f(1.5, 0.05, 0.42) * body;
-  c = mix(c, vec3f(1.7, 1.3, 1.5), white);
-  let halo = pow(sat(1.0 - d), 2.0) * 0.5;
-  return vec4f(c * line + vec3f(1.0, 0.05, 0.35) * halo * (1.0 - line), line);
+  let r = length(v.uv); let px = fwidth(r);
+  let line = 1.0 - smoothstep(0.98 - px, 0.98, r);
+  let body = 1.0 - smoothstep(0.74 - px, 0.74 + px, r);
+  let beat = 0.5 + 0.5 * sin(F.eye.w * 14.0 + v.k.x);
+  // Back to the screen's own axes, so every bead is lit from the same side.
+  let u = v.k.yz; let s = u * v.uv.x + vec2f(-u.y, u.x) * v.uv.y;
+  let ball = sat(0.62 + 0.5 * dot(s, vec2f(-0.5, 0.75)));
+  let hot = exp(-r * r * (7.0 - 2.5 * beat));
+  var c = mix(vec3f(0.01, 0.003, 0.004), vec3f(1.9, 0.035, 0.05) * ball + vec3f(2.6, 1.7, 1.2) * hot, body);
+  let x = sat(-v.uv.x / 3.0);
+  let tail = step(v.uv.x, 0.0) * (1.0 - smoothstep(0.5, 1.0, abs(v.uv.y) / max(0.85 - x * 0.95, 0.01))) * pow(1.0 - x, 2.0) * 0.6;
+  return vec4f(c * line + vec3f(0.28, 0.006, 0.01) * tail * (1.0 - line), max(line, tail));
 }
 
-// A thin ring at the player's feet: where you are, and how much of you is left.
+// At your feet: how much of you is left. Shown in full only when it matters.
 @vertex fn mark(@builtin(vertex_index) i: u32) -> Ray {
-  let q = corner(i);
-  return Ray(F.vp * vec4f(F.player.x + q.x * 2.8, 0.05, F.player.y + q.y * 2.8 - 0.35 * (1.0 - q.y), 1.0), q * 2.24, vec4f(F.misc.w));
+  let q = corner(i) * 1.35;
+  return Ray(F.vp * vec4f(F.player.x + q.x, 0.04, F.player.y + q.y, 1.0), q, vec4f(F.misc.w));
 }
 @fragment fn mark_paint(v: Ray) -> @location(0) vec4f {
-  let d = length(v.uv);
-  let ring = smoothstep(0.05, 0.025, abs(d - 0.8));
-  // Whatever burns behind you is dimmed, so your outline always has something dark to stand on.
-  let back = 0.72 * smoothstep(2.2, 0.55, d);
+  let d = length(v.uv); let px = fwidth(d);
+  let ring = 1.0 - smoothstep(0.018, 0.018 + px * 1.5, abs(d - 1.0));
+  let edge = 1.0 - smoothstep(0.06, 0.06 + px * 1.5, abs(d - 1.0));
   let a = atan2(v.uv.x, -v.uv.y) / TAU + 0.5;
   let have = step(a, 1.0 - F.player.w);
-  let low = smoothstep(0.55, 0.8, F.player.w);
-  let c = mix(vec3f(0.5, 0.85, 1.1), vec3f(1.5, 0.16, 0.1), low);
-  return vec4f((c * have * 1.05 + vec3f(0.05, 0.06, 0.08)) * ring, max(ring, back)) * v.k.x;
+  let low = smoothstep(0.5, 0.75, F.player.w);
+  let c = mix(vec3f(1.5, 1.45, 1.35), vec3f(1.9, 0.1, 0.06), low) * have + vec3f(0.02) * (1.0 - have);
+  let shown = mix(0.5, 1.0, sat(F.player.w * 4.0));
+  return vec4f(c * ring, max(ring, edge * 0.7)) * v.k.x * shown;
 }

@@ -301,6 +301,7 @@ fn World.boss_comes(mut w: World) {
     // Its arrival clears a space.
     w.ripples.push(Ripple { x, z, wait: 0.4, r: 13.0, push: 40.0, dmg: 0.0 })
     w.rings.push(Ring { x, z, r: 0.5, speed: 30.0, power: 1.0, age: 0.0, life: 0.7 })
+    w.quarry(x, z, 9.0)
     w.jolt(1.0)
     w.linger(0.3, 0.9)
     w.cue(12, x, 1.0, 1.0)
@@ -400,6 +401,7 @@ fn World.boss_falls(mut w: World, e: Enemy) {
     w.detonate(e.x, e.z, 15.0)
     w.cue(6, e.x, 1.0, 0.6)
     w.flash(e.x, e.z, 60.0, 9.0, 1.0, 0.7, 0.4, 1.4)
+    w.quarry(e.x, e.z, 13.0)
     for _i in 0..7 { w.shatter(e.x + w.rng.s() * 3.0, e.z + w.rng.s() * 3.0, 3.0, 0.0, 0.0, 34.0, 5.0) }
     for i in 0..w.en.len() {
         let q = w.en[i]

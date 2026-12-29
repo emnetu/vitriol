@@ -1,0 +1,455 @@
+/// Sculpting: a body is described as a distance to its surface, blended out of simple volumes the
+/// way clay is, and then skinned with quads. Glass is cut separately, so its edges stay sharp.
+namespace vitriol
+
+@inline
+pub fn v3(x: f32, y: f32, z: f32) -> (f32, f32, f32) { (x, y, z) }
+@inline
+pub fn add3(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) { v3(a.0 + b.0, a.1 + b.1, a.2 + b.2) }
+@inline
+pub fn sub3(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) { v3(a.0 - b.0, a.1 - b.1, a.2 - b.2) }
+@inline
+pub fn mul3(a: (f32, f32, f32), k: f32) -> (f32, f32, f32) { v3(a.0 * k, a.1 * k, a.2 * k) }
+@inline
+pub fn cross3(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) { v3(a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0) }
+@inline
+pub fn len3(a: (f32, f32, f32)) -> f32 { (a.0 * a.0 + a.1 * a.1 + a.2 * a.2).sqrt() }
+@inline
+pub fn norm3(a: (f32, f32, f32)) -> (f32, f32, f32) { mul3(a, 1.0 / len3(a).max(0.000001)) }
+
+/// Join two volumes with a fillet of width `k`.
+@inline
+fn weld(a: f32, b: f32, k: f32) -> f32 {
+    let h = sat(0.5 + 0.5 * (b - a) / k)
+    mix(b, a, h) - k * h * (1.0 - h)
+}
+@inline
+fn egg(p: (f32, f32, f32), c: (f32, f32, f32), r: (f32, f32, f32)) -> f32 {
+    let q = sub3(p, c)
+    let a = len3(v3(q.0 / r.0, q.1 / r.1, q.2 / r.2))
+    let b = len3(v3(q.0 / (r.0 * r.0), q.1 / (r.1 * r.1), q.2 / (r.2 * r.2)))
+    a * (a - 1.0) / b.max(0.0001)
+}
+/// A limb from `a` to `b`, `ra` thick at one end and `rb` at the other.
+@inline
+fn limb(p: (f32, f32, f32), a: (f32, f32, f32), b: (f32, f32, f32), ra: f32, rb: f32) -> f32 {
+    let q = sub3(p, a)
+    let d = sub3(b, a)
+    let t = sat((q.0 * d.0 + q.1 * d.1 + q.2 * d.2) / (d.0 * d.0 + d.1 * d.1 + d.2 * d.2))
+    len3(sub3(q, mul3(d, t))) - mix(ra, rb, t)
+}
+
+/// Distance from `p` to the surface of a body whose footprint is one unit. Forward is +z, the
+/// ground is y = 0, and all but the splitter and the stalk are the same on both sides.
+fn form(kind: u32, w: (f32, f32, f32)) -> f32 {
+    let p = v3(w.0.abs(), w.1, w.2)
+    match kind {
+        0 => {
+            // Low and hungry: a wedge of a head, high shoulders, a whip for a tail, four hooked legs.
+            let d = egg(p, v3(0.0, 0.56, 0.2), v3(0.4, 0.34, 0.62))
+            d = weld(d, egg(p, v3(0.0, 0.42, 0.88), v3(0.24, 0.2, 0.5)), 0.2)
+            d = weld(d, limb(p, v3(0.0, 0.5, -0.3), v3(0.0, 0.4, -1.0), 0.27, 0.13), 0.25)
+            d = weld(d, limb(p, v3(0.0, 0.4, -1.0), v3(0.0, 0.5, -1.7), 0.13, 0.045), 0.1)
+            d = weld(d, limb(p, v3(0.22, 0.55, 0.45), v3(0.74, 0.74, 0.7), 0.17, 0.11), 0.16)
+            d = weld(d, limb(p, v3(0.74, 0.74, 0.7), v3(0.88, 0.0, 1.12), 0.12, 0.05), 0.06)
+            d = weld(d, limb(p, v3(0.2, 0.5, -0.25), v3(0.7, 0.66, -0.4), 0.17, 0.11), 0.16)
+            weld(d, limb(p, v3(0.7, 0.66, -0.4), v3(0.9, 0.0, -0.75), 0.12, 0.05), 0.06)
+        }
+        1 => {
+            // A wall that walks on its fists.
+            let d = egg(p, v3(0.0, 0.98, 0.12), v3(0.82, 0.52, 0.56))
+            d = weld(d, egg(p, v3(0.0, 0.62, -0.5), v3(0.5, 0.42, 0.52)), 0.3)
+            d = weld(d, egg(p, v3(0.0, 0.72, 0.72), v3(0.24, 0.22, 0.3)), 0.14)
+            d = weld(d, limb(p, v3(0.7, 1.02, 0.2), v3(1.1, 0.68, 0.5), 0.34, 0.24), 0.18)
+            d = weld(d, limb(p, v3(1.1, 0.68, 0.5), v3(0.96, 0.18, 0.86), 0.25, 0.32), 0.12)
+            weld(d, limb(p, v3(0.42, 0.5, -0.66), v3(0.6, 0.06, -0.94), 0.26, 0.17), 0.16)
+        }
+        2 => {
+            // A stalk on three roots, holding up a bowl.
+            let d = limb(w, v3(0.0, 0.6, 0.0), v3(0.0, 1.7, 0.0), 0.2, 0.13)
+            for i in 0..3 {
+                let a = i.to_f32() * TAU / 3.0 + 0.52
+                let (s, c) = (a.sin(), a.cos())
+                d = weld(d, limb(w, v3(0.0, 0.8, 0.0), v3(s * 0.62, 0.62, c * 0.62), 0.16, 0.12), 0.16)
+                d = weld(d, limb(w, v3(s * 0.62, 0.62, c * 0.62), v3(s * 0.98, 0.0, c * 0.98), 0.12, 0.055), 0.08)
+            }
+            let bowl = egg(w, v3(0.0, 2.0, 0.0), v3(0.62, 0.5, 0.62))
+            let scoop = egg(w, v3(0.0, 2.3, 0.0), v3(0.52, 0.56, 0.52))
+            weld(d, bowl.max(0.0 - scoop), 0.16)
+        }
+        3 => {
+            // Five that have not yet come apart, dragging each other along.
+            let d = egg(w, v3(0.02, 0.92, 0.0), v3(0.5, 0.42, 0.44))
+            for i in 0..4 {
+                let a = i.to_f32() * TAU / 4.0 + 0.7 + 0.22 * (i % 2).to_f32()
+                let (s, c) = (a.sin(), a.cos())
+                let k = 1.0 - 0.13 * (i % 3).to_f32()
+                d = weld(d, limb(w, v3(s * 0.42, 0.62, c * 0.42), v3(s * 0.74, 0.4, c * 0.74), 0.4 * k, 0.3 * k), 0.12)
+                d = weld(d, limb(w, v3(s * 0.74, 0.42, c * 0.74), v3((a + 0.3).sin() * 1.14, 0.0, (a + 0.3).cos() * 1.14), 0.2 * k, 0.05), 0.1)
+            }
+            d
+        }
+        4 => {
+            let d = egg(p, v3(0.0, 0.5, 0.2), v3(0.46, 0.42, 0.56))
+            d = weld(d, limb(p, v3(0.0, 0.45, -0.2), v3(0.0, 0.55, -1.3), 0.28, 0.05), 0.2)
+            weld(d, limb(p, v3(0.25, 0.4, 0.2), v3(0.8, 0.0, 0.45), 0.15, 0.06), 0.1)
+        }
+        5 => {
+            // The Vessel's foot: a mound with roots that grip the ground and a hollow for the coal.
+            let d = egg(w, v3(0.0, 0.1, 0.0), v3(0.62, 0.5, 0.62))
+            for i in 0..7 {
+                let a = i.to_f32() * TAU / 7.0
+                let (s, c) = (a.sin(), a.cos())
+                let (s1, c1) = ((a + 0.35).sin(), (a + 0.35).cos())
+                d = weld(d, limb(w, v3(s * 0.4, 0.28, c * 0.4), v3(s * 0.86, 0.17, c * 0.86), 0.17, 0.11), 0.12)
+                d = weld(d, limb(w, v3(s * 0.86, 0.17, c * 0.86), v3(s1 * 1.3, 0.0, c1 * 1.3), 0.11, 0.03), 0.05)
+            }
+            let bowl = egg(w, v3(0.0, 0.85, 0.0), v3(0.46, 0.5, 0.46))
+            d.max(0.0 - bowl)
+        }
+        6 => {
+            // You: tall and narrow under a pale cloak that hangs in folds, open in front, its train dragging.
+            let y = p.1
+            let low = sat(1.0 - y / 1.5)
+            let z = w.2 + 0.26 * low * low + 0.03 * low
+            let a = p.0.atan2(z)
+            let back = sat(0.0 - z / hyp(p.0, z).max(0.05))
+            let fold = (a * 4.5 + 0.6).sin().abs() - 0.5
+            let r = 0.215 + 0.13 * low + 0.055 * low * fold + 0.3 * back * back * low * low
+            let cloak = (hyp(p.0 / (1.2 - 0.25 * low), z) - r) * 0.72
+            cloak = cloak.max(y - 1.52).max(0.03 + 0.1 * fold * low - y)
+            // Parted down the front.
+            cloak = cloak.max(0.0 - (p.0 - 0.02 - 0.2 * low).max(0.02 - z).max(y - 1.36))
+            let d = weld(cloak, egg(p, v3(0.0, 1.5, -0.01), v3(0.25, 0.13, 0.15)), 0.09)
+            // A stiff collar, open at the throat.
+            let ring = (hyp(p.0, w.2 - 0.01) - 0.155 - 0.16 * (y - 1.5)).abs() - 0.022
+            ring = (ring * 0.8).max(y - 1.68 + 0.5 * w.2).max(1.46 - y).max(w.2 - 0.09)
+            weld(d, ring, 0.04)
+        }
+        _ => {
+            // Under it: dark plate from throat to boot, one arm out, and a helm.
+            let d = limb(p, v3(0.0, 1.45, 0.0), v3(0.0, 0.9, 0.02), 0.17, 0.12)
+            d = weld(d, limb(p, v3(0.07, 0.9, 0.02), v3(0.12, 0.04, 0.06), 0.1, 0.055), 0.06)
+            // A bare dark helm, drawn back to a keel.
+            let helm = egg(p, v3(0.0, 1.76, 0.03), v3(0.105, 0.15, 0.145))
+            helm = weld(helm, limb(p, v3(0.0, 1.84, -0.02), v3(0.0, 1.88, -0.3), 0.075, 0.012), 0.07)
+            d = d.min(helm).min(limb(p, v3(0.0, 1.45, 0.0), v3(0.0, 1.7, 0.02), 0.07, 0.07))
+            d = d.min(limb(w, v3(0.24, 1.42, 0.02), v3(0.4, 1.12, 0.12), 0.075, 0.06))
+            d.min(limb(w, v3(0.4, 1.12, 0.12), v3(0.4, 1.12, 0.42), 0.058, 0.05))
+        }
+    }
+}
+
+/// Room for one sculpture: lowest corner, size, and cell.
+fn bounds(kind: u32) -> ((f32, f32, f32), (f32, f32, f32)) {
+    match kind {
+        0 => (v3(-1.1, -0.1, -1.9), v3(2.2, 1.15, 3.3))
+        1 => (v3(-1.5, -0.1, -1.3), v3(3.0, 1.75, 2.7))
+        2 => (v3(-1.2, -0.1, -1.2), v3(2.4, 2.7, 2.4))
+        3 => (v3(-1.3, -0.1, -1.3), v3(2.6, 1.6, 2.6))
+        4 => (v3(-1.0, -0.1, -1.5), v3(2.0, 1.15, 2.4))
+        5 => (v3(-1.5, -0.04, -1.5), v3(3.0, 0.75, 3.0))
+        _ => (v3(-0.7, -0.05, -0.95), v3(1.4, 2.1, 1.6))
+    }
+}
+
+/// Skin a form with quads about `cell` wide. Each vertex carries its material and how open it lies
+/// to the sky, so hollows are dark without any work while playing.
+fn Mesh.cast(mut m: Mesh, kind: u32, cell: f32, stuff: f32) {
+    let (lo, size) = bounds(kind)
+    let nx = (size.0 / cell).ceil().to_u64() + 1
+    let ny = (size.1 / cell).ceil().to_u64() + 1
+    let nz = (size.2 / cell).ceil().to_u64() + 1
+    let d: Vec<f32> = Vec.with_capacity<f32>(nx * ny * nz)
+    for k in 0..nz { for j in 0..ny { for i in 0..nx {
+        d.push(form(kind, v3(lo.0 + i.to_f32() * cell, lo.1 + j.to_f32() * cell, lo.2 + k.to_f32() * cell)))
+    } } }
+    let none: u32 = 4294967295
+    let id: Vec<u32> = Vec.filled<u32>(nx * ny * nz, none)
+    let sx: u64 = 1
+    let sy = nx
+    let sz = nx * ny
+    let step: [u64; 8] = [0, sx, sy, sx + sy, sz, sx + sz, sy + sz, sx + sy + sz]
+    // The twelve edges of a cell as pairs of corners.
+    let ends: [u64; 24] = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]
+    for k in 0..nz - 1 { for j in 0..ny - 1 { for i in 0..nx - 1 {
+        let at = i + j * sy + k * sz
+        let sum = v3(0.0, 0.0, 0.0)
+        let n: f32 = 0.0
+        for e in 0..12 {
+            let a = ends[e * 2]
+            let b = ends[e * 2 + 1]
+            let da = d[at + step[a]]
+            let db = d[at + step[b]]
+            if (da < 0.0) == (db < 0.0) { continue }
+            let t = da / (da - db)
+            let pa = v3((a % 2).to_f32(), (a / 2 % 2).to_f32(), (a / 4).to_f32())
+            let pb = v3((b % 2).to_f32(), (b / 2 % 2).to_f32(), (b / 4).to_f32())
+            sum = add3(sum, add3(pa, mul3(sub3(pb, pa), t)))
+            n += 1.0
+        }
+        if n == 0.0 { continue }
+        let p = add3(lo, mul3(add3(v3(i.to_f32(), j.to_f32(), k.to_f32()), mul3(sum, 1.0 / n)), cell))
+        let g = slope(kind, p, cell * 0.4)
+        // Settle onto the true surface.
+        p = sub3(p, mul3(g, clampf(form(kind, p), 0.0 - cell * 0.5, cell * 0.5)))
+        g = slope(kind, p, cell * 0.4)
+        let open: f32 = 0.0
+        open += sat(form(kind, add3(p, mul3(g, 0.12))) / 0.12)
+        open += sat(form(kind, add3(p, mul3(g, 0.35))) / 0.35)
+        id[at] = m.vert(p.0, p.1, p.2, g.0, g.1, g.2, stuff, open * 0.5)
+    } } }
+    for k in 1..nz - 1 { for j in 1..ny - 1 { for i in 1..nx - 1 {
+        let at = i + j * sy + k * sz
+        let here = d[at] < 0.0
+        if here != (d[at + sx] < 0.0) { m.quad(id[at - sy - sz], id[at - sz], id[at], id[at - sy], here) }
+        if here != (d[at + sy] < 0.0) { m.quad(id[at - sz - sx], id[at - sx], id[at], id[at - sz], here) }
+        if here != (d[at + sz] < 0.0) { m.quad(id[at - sx - sy], id[at - sy], id[at], id[at - sx], here) }
+    } } }
+}
+fn slope(kind: u32, p: (f32, f32, f32), e: f32) -> (f32, f32, f32) {
+    norm3(v3(
+        form(kind, v3(p.0 + e, p.1, p.2)) - form(kind, v3(p.0 - e, p.1, p.2))
+        form(kind, v3(p.0, p.1 + e, p.2)) - form(kind, v3(p.0, p.1 - e, p.2))
+        form(kind, v3(p.0, p.1, p.2 + e)) - form(kind, v3(p.0, p.1, p.2 - e))
+    ))
+}
+fn Mesh.quad(mut m: Mesh, a: u32, b: u32, c: u32, d: u32, out: bool) {
+    let none: u32 = 4294967295
+    if a == none || b == none || c == none || d == none { return }
+    let q: [u32; 6] = if out { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] }
+    for i in 0..6 { m.ix.push(q[i]) }
+}
+
+// ---- cut glass
+
+/// A blade of glass: rooted at `at`, pointing along `dir`, `wide` across `side`, four long facets.
+fn Mesh.blade_of(mut m: Mesh, at: (f32, f32, f32), dir: (f32, f32, f32), side: (f32, f32, f32), long: f32, wide: f32, part: f32) {
+    let u = norm3(dir)
+    let t = norm3(cross3(u, side))
+    let s = cross3(t, u)
+    let thick = wide * 0.42
+    let root = sub3(at, mul3(u, long * 0.12))
+    let tip = add3(at, add3(mul3(u, long), mul3(s, wide * 0.14)))
+    let belly = add3(at, mul3(u, long * 0.3))
+    let a = add3(belly, mul3(s, wide * 0.5))
+    let b = add3(add3(belly, mul3(u, long * 0.06)), mul3(t, thick * 0.5))
+    let c = sub3(sub3(belly, mul3(u, long * 0.08)), mul3(s, wide * 0.5))
+    let d = sub3(belly, mul3(t, thick * 0.5))
+    m.cut(tip, a, b, part, 1.0, 0.3, 0.3)
+    m.cut(tip, b, c, part, 1.0, 0.3, 0.3)
+    m.cut(tip, c, d, part, 1.0, 0.3, 0.3)
+    m.cut(tip, d, a, part, 1.0, 0.3, 0.3)
+    m.cut(root, b, a, part, 0.0, 0.3, 0.3)
+    m.cut(root, c, b, part, 0.0, 0.3, 0.3)
+    m.cut(root, d, c, part, 0.0, 0.3, 0.3)
+    m.cut(root, a, d, part, 0.0, 0.3, 0.3)
+}
+
+/// A flat triangle whose corners carry their own `along`. The normal always faces away from inside.
+fn Mesh.cut(mut m: Mesh, a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32), part: f32, ka: f32, kb: f32, kc: f32) {
+    let n = norm3(cross3(sub3(b, a), sub3(c, a)))
+    let i = m.vert(a.0, a.1, a.2, n.0, n.1, n.2, part, ka)
+    let j = m.vert(b.0, b.1, b.2, n.0, n.1, n.2, part, kb)
+    let k = m.vert(c.0, c.1, c.2, n.0, n.1, n.2, part, kc)
+    m.ix.push(i)
+    m.ix.push(j)
+    m.ix.push(k)
+}
+
+const PLATE_X: [f32; 6] = [-0.42, 0.38, 0.5, 0.3, -0.34, -0.52]
+const PLATE_Z: [f32; 6] = [0.46, 0.5, 0.02, -0.5, -0.46, -0.06]
+struct Plate { at: (f32, f32, f32), s: (f32, f32, f32), f: (f32, f32, f32), n: (f32, f32, f32) }
+/// Corner `k` of a plate's outline, drawn in by `r` and raised by `h`.
+fn Plate.ring(p: Plate, k: u64, r: f32, h: f32) -> (f32, f32, f32) {
+    add3(p.at, add3(add3(mul3(p.s, PLATE_X[k] * r), mul3(p.f, PLATE_Z[k] * r)), mul3(p.n, h)))
+}
+
+/// A thick plate with a bevelled rim, lying across `up` with its long side along `fore`.
+fn Mesh.slab(mut m: Mesh, at: (f32, f32, f32), up: (f32, f32, f32), fore: (f32, f32, f32), wide: f32, long: f32, thick: f32, part: f32) {
+    let n = norm3(up)
+    let s = norm3(cross3(n, fore))
+    let f = cross3(s, n)
+    let frame = Plate { at, s: mul3(s, wide), f: mul3(f, long), n }
+    for i in 0..6 {
+        let j = (i + 1) % 6
+        let (t0, t1) = (frame.ring(i, 0.8, thick), frame.ring(j, 0.8, thick))
+        let (e0, e1) = (frame.ring(i, 1.0, thick * 0.55), frame.ring(j, 1.0, thick * 0.55))
+        let (b0, b1) = (frame.ring(i, 0.9, 0.0 - thick * 0.4), frame.ring(j, 0.9, 0.0 - thick * 0.4))
+        let mid = add3(at, mul3(n, thick * 1.12))
+        m.cut(mid, t0, t1, part, 0.3, 0.45, 0.45)
+        m.cut(t0, e0, e1, part, 0.6, 1.0, 1.0)
+        m.cut(t0, e1, t1, part, 0.6, 1.0, 0.6)
+        m.cut(e0, b0, b1, part, 1.0, 0.0, 0.0)
+        m.cut(e0, b1, e1, part, 1.0, 0.0, 1.0)
+    }
+}
+
+/// A piece of a broken shell: curved outside, torn at the sides. `deep` is how far in it reaches.
+/// Along the tear `along` is 1; it falls to 0 inward, and the old skin is 0.
+fn Mesh.shell(mut m: Mesh, seed: u32, sides: u32, span: f32, deep: f32) {
+    let r = Rng.of(seed)
+    let out: Vec<(f32, f32, f32)> = []
+    let inn: Vec<(f32, f32, f32)> = []
+    for i in 0..sides {
+        let a = (i.to_f32() + r.s() * 0.3) * TAU / sides.to_f32()
+        let t = span * r.span(0.68, 1.2)
+        let p = v3(t.sin() * a.sin(), t.cos(), t.sin() * a.cos())
+        out.push(p)
+        let q = mul3(p, deep * r.span(0.85, 1.1))
+        inn.push(v3(q.0 * 0.86, q.1, q.2 * 0.86))
+    }
+    let mid = mul3(v3(0.0, 1.0 + deep, 0.0), 0.5)
+    let k = 1.0 / span.sin()
+    let top = mul3(sub3(v3(0.0, 1.0, 0.0), mid), k)
+    let low = mul3(sub3(v3(0.0, deep, 0.0), mid), k)
+    for i in 0..sides.to_u64() {
+        let j = (i + 1) % sides.to_u64()
+        let (a, b) = (out[i], out[j])
+        let hot: f32 = if i % 2 == 0 { 1.0 } else { 0.12 }
+        // The old skin keeps its roundness.
+        let (h0, h1) = (norm3(add3(a, v3(0.0, 1.0, 0.0))), norm3(add3(b, v3(0.0, 1.0, 0.0))))
+        let (pa, pb, qa, qb) = (mul3(sub3(a, mid), k), mul3(sub3(b, mid), k), mul3(sub3(h0, mid), k), mul3(sub3(h1, mid), k))
+        let t = m.vert(top.0, top.1, top.2, 0.0, 1.0, 0.0, 1.0, 0.0)
+        let ha = m.vert(qa.0, qa.1, qa.2, h0.0, h0.1, h0.2, 1.0, 0.0)
+        let hb = m.vert(qb.0, qb.1, qb.2, h1.0, h1.1, h1.2, 1.0, 0.0)
+        let ea = m.vert(pa.0, pa.1, pa.2, a.0, a.1, a.2, 1.0, 0.0)
+        let eb = m.vert(pb.0, pb.1, pb.2, b.0, b.1, b.2, 1.0, 0.0)
+        let q: [u32; 9] = [t, ha, hb, ha, ea, eb, ha, eb, hb]
+        for n in 0..9 { m.ix.push(q[n]) }
+        let (c, d) = (mul3(sub3(inn[i], mid), k), mul3(sub3(inn[j], mid), k))
+        m.cut(pa, c, d, 1.0, hot, 0.0, 0.0)
+        m.cut(pa, d, pb, 1.0, hot, 0.0, hot)
+        m.cut(low, d, c, 1.0, 0.0, 0.0, 0.0)
+    }
+}
+
+struct Petal { mid: f32, tall: f32, half: f32, lean: f32 }
+/// A point on a petal: across by `u` in -1..1, up by `v` in 0..1, `deep` into its thickness.
+fn Petal.at(p: Petal, u: f32, v: f32, deep: f32) -> (f32, f32, f32) {
+    let keen = 1.0 - v.min(1.0) * v * v
+    let a = p.mid + u * p.half * (0.62 + 0.55 * (v * 2.6).min(1.0)) * keen.max(0.03).sqrt() + p.lean * v
+    let rad = (0.62 + 0.42 * (v * 2.5).sin().max(0.0) * (1.0 - 0.35 * v) - 0.26 * v * v) * (1.0 - deep) - 0.05 * u * u
+    v3(a.sin() * rad, 0.1 + v * p.tall, a.cos() * rad)
+}
+
+/// One of the Vessel's nine plates: a petal, thick, leaning in at the top. It hinges at the ground.
+fn Mesh.petal(mut m: Mesh, id: u32) {
+    let r = Rng.of(id + 71)
+    let mid = id.to_f32() * TAU / 9.0
+    let tall = r.span(1.0, 1.5)
+    let half = r.span(0.29, 0.36)
+    let rows: u32 = 7
+    let part = 10.0 + id.to_f32()
+    let lean = r.s() * 0.12
+    let petal = Petal { mid, tall, half, lean }
+    let cols: [f32; 5] = [-1.0, -0.45, 0.05, 0.5, 1.0]
+    for i in 0..rows {
+        let v0 = i.to_f32() / rows.to_f32()
+        let v1 = (i + 1).to_f32() / rows.to_f32()
+        for j in 0..4 {
+            let (u0, u1) = (cols[j], cols[j + 1])
+            m.cut(petal.at(u0, v0, 0.0), petal.at(u1, v0, 0.0), petal.at(u1, v1, 0.0), part, 0.3, 0.3, 0.3)
+            m.cut(petal.at(u0, v0, 0.0), petal.at(u1, v1, 0.0), petal.at(u0, v1, 0.0), part, 0.3, 0.3, 0.3)
+            m.cut(petal.at(u1, v0, 0.13), petal.at(u0, v0, 0.13), petal.at(u1, v1, 0.13), part, 0.0, 0.0, 0.0)
+            m.cut(petal.at(u0, v0, 0.13), petal.at(u0, v1, 0.13), petal.at(u1, v1, 0.13), part, 0.0, 0.0, 0.0)
+        }
+        m.cut(petal.at(-1.0, v0, 0.13), petal.at(-1.0, v0, 0.0), petal.at(-1.0, v1, 0.0), part, 0.0, 1.0, 1.0)
+        m.cut(petal.at(-1.0, v0, 0.13), petal.at(-1.0, v1, 0.0), petal.at(-1.0, v1, 0.13), part, 0.0, 1.0, 0.0)
+        m.cut(petal.at(1.0, v0, 0.0), petal.at(1.0, v0, 0.13), petal.at(1.0, v1, 0.0), part, 1.0, 0.0, 1.0)
+        m.cut(petal.at(1.0, v0, 0.13), petal.at(1.0, v1, 0.13), petal.at(1.0, v1, 0.0), part, 0.0, 0.0, 1.0)
+    }
+}
+
+/// A standing stone: six uneven sides, chamfered, its top sheared off at a slant.
+fn Mesh.stone(mut m: Mesh) {
+    let r = Rng.of(5)
+    let base: Vec<(f32, f32, f32)> = []
+    let neck: Vec<(f32, f32, f32)> = []
+    let crown: Vec<(f32, f32, f32)> = []
+    for i in 0..7 {
+        let a = i.to_f32() * TAU / 7.0
+        let k = r.span(0.85, 1.12)
+        base.push(v3(a.sin() * k, 0.0, a.cos() * k * 0.72))
+        neck.push(v3(a.sin() * k * 0.8, 0.78 + 0.14 * a.sin(), a.cos() * k * 0.56))
+        crown.push(v3(a.sin() * k * 0.66, 0.84 + 0.17 * a.sin(), a.cos() * k * 0.44))
+    }
+    let top = v3(0.0, 0.88, 0.0)
+    for i in 0..7 {
+        let j = (i + 1) % 7
+        m.cut(base[i], base[j], neck[j], 0.0, 0.0, 0.0, 1.0)
+        m.cut(base[i], neck[j], neck[i], 0.0, 0.0, 1.0, 1.0)
+        m.cut(neck[i], neck[j], crown[j], 0.0, 1.0, 1.0, 1.0)
+        m.cut(neck[i], crown[j], crown[i], 0.0, 1.0, 1.0, 1.0)
+        m.cut(crown[i], crown[j], top, 0.0, 1.0, 1.0, 1.0)
+    }
+}
+
+/// The glass each kind carries.
+fn Mesh.arm(mut m: Mesh, kind: u32) {
+    let x = v3(1.0, 0.0, 0.0)
+    match kind {
+        0 => {
+            // A ridge down the spine and a blade swept back from each shoulder.
+            m.blade_of(v3(0.0, 0.76, 0.42), v3(0.0, 0.75, -0.9), v3(0.0, 0.8, 0.6), 0.62, 0.3, 1.0)
+            m.blade_of(v3(0.0, 0.78, 0.08), v3(0.0, 0.7, -1.0), v3(0.0, 0.8, 0.6), 0.74, 0.34, 1.0)
+            m.blade_of(v3(0.0, 0.66, -0.28), v3(0.0, 0.5, -1.0), v3(0.0, 0.8, 0.6), 0.6, 0.26, 1.0)
+            for i in 0..2 {
+                let s = i.to_f32() * 2.0 - 1.0
+                m.blade_of(v3(s * 0.3, 0.68, 0.3), v3(s * 0.85, 0.35, -0.9), v3(s * 0.7, 0.0, 0.8), 0.8, 0.3, 1.0)
+                m.blade_of(v3(s * 0.12, 0.44, 1.16), v3(s * 0.22, -0.12, 1.0), x, 0.36, 0.13, 1.0)
+            }
+        }
+        1 => {
+            // Shingled armour, rump to shoulder, and a crest of broken points.
+            m.slab(v3(0.0, 0.98, -0.62), v3(0.0, 0.75, -0.65), v3(0.0, 0.65, 0.75), 0.78, 0.6, 0.11, 1.0)
+            m.slab(v3(0.0, 1.3, -0.26), v3(0.0, 0.9, -0.42), v3(0.0, 0.4, 0.9), 0.96, 0.58, 0.13, 1.0)
+            m.slab(v3(0.0, 1.5, 0.12), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0), 0.84, 0.54, 0.14, 1.0)
+            for i in 0..2 {
+                let s = i.to_f32() * 2.0 - 1.0
+                m.slab(v3(s * 0.64, 1.36, 0.02), v3(s * 0.62, 0.8, -0.12), v3(s * 0.1, 0.1, 1.0), 0.62, 0.74, 0.13, 1.0)
+                m.slab(v3(s * 1.08, 1.02, 0.3), v3(s * 0.95, 0.5, 0.0), v3(0.0, 0.2, 1.0), 0.44, 0.6, 0.12, 1.0)
+                m.blade_of(v3(s * 0.34, 1.55, -0.05), v3(s * 0.4, 0.8, -0.6), v3(0.0, 0.3, 1.0), 0.6, 0.26, 1.0)
+                m.blade_of(v3(s * 0.8, 1.4, -0.15), v3(s * 0.75, 0.6, -0.6), v3(0.0, 0.3, 1.0), 0.56, 0.24, 1.0)
+            }
+        }
+        2 => {
+            for i in 0..3 {
+                let a = i.to_f32() * TAU / 3.0
+                let (s, c) = (a.sin(), a.cos())
+                m.blade_of(v3(s * 0.52, 2.1, c * 0.52), v3(s * 0.62, 1.0, c * 0.62), v3(c, 0.0, 0.0 - s), 1.05, 0.44, 1.0)
+            }
+            // The coal in the bowl.
+            m.lump(v3(0.0, 2.02, 0.0), 0.27)
+        }
+        3 => {
+            for i in 0..4 {
+                let a = i.to_f32() * TAU / 4.0 + 0.7 + 0.22 * (i % 2).to_f32()
+                let (s, c) = (a.sin(), a.cos())
+                m.blade_of(v3(s * 0.6, 0.86, c * 0.6), v3(s * 0.9, 0.75, c * 0.9), v3(c, 0.0, 0.0 - s), 0.62, 0.32, 1.0)
+                m.blade_of(v3(s * 0.8, 0.62, c * 0.8), v3(s, 0.25, c), v3(c, 0.0, 0.0 - s), 0.42, 0.24, 1.0)
+            }
+            m.blade_of(v3(0.05, 1.24, 0.0), v3(0.15, 1.0, -0.3), v3(1.0, 0.0, 0.2), 0.6, 0.32, 1.0)
+        }
+        4 => {
+            m.blade_of(v3(0.0, 0.84, 0.1), v3(0.0, 0.7, -0.9), v3(0.0, 0.8, 0.6), 0.7, 0.34, 1.0)
+        }
+        _ => {
+            m.lump(v3(0.0, 0.62, 0.0), 0.36)
+            for i in 0..9 { m.petal(i.to_u32()) }
+        }
+    }
+}
+
+/// Something that burns: a ball with material 2.
+fn Mesh.lump(mut m: Mesh, at: (f32, f32, f32), r: f32) {
+    let from = m.v.len() / 8
+    let first = from.to_u32()
+    let b = Mesh { v: [], ix: [] }
+    b.ball(2)
+    for i in 0..b.v.len() / 8 {
+        let k = i * 8
+        m.vert(at.0 + b.v[k] * r, at.1 + b.v[k + 1] * r, at.2 + b.v[k + 2] * r, b.v[k], b.v[k + 1], b.v[k + 2], 2.0, 1.0)
+    }
+    for i in b.ix { m.ix.push(first + i) }
+}

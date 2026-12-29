@@ -84,6 +84,8 @@ pub struct Ring { x: f32, z: f32, r: f32, speed: f32, power: f32, age: f32, life
 pub struct Frag {
     x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32
     size: f32, ang: f32, spin: f32, seed: f32, heat: f32, life: f32
+    /// Which shape a shard has, or what a puff is made of.
+    kind: f32
 }
 
 pub struct Cam {
@@ -115,8 +117,10 @@ pub struct World {
     head: Vec<u32>, order: Vec<u32>, cell: Vec<u32>, near: Vec<u32>
     shots: Vec<Shot>, orbs: Vec<Orb>, gems: Vec<Gem>, bolts: Vec<Bolt>, chains: Vec<Chain>
     novas: Vec<Nova>, flashes: Vec<Flash>, ripples: Vec<Ripple>, rings: Vec<Ring>
-    shards: Vec<Frag>, drops: Vec<Frag>, embers: Vec<Frag>
-    shard_at: u64, drop_at: u64, ember_at: u64
+    shards: Vec<Frag>, drops: Vec<Frag>, embers: Vec<Frag>, puffs: Vec<Frag>
+    /// How many have burst in the last tenth of a second.
+    rush: f32
+    shard_at: u64, drop_at: u64, ember_at: u64, puff_at: u64
     /// Share of the fragment limits in use, set by the quality governor.
     budget: f32
     /// Share of the crowd to keep, lowered only as a last resort.
@@ -137,6 +141,7 @@ pub struct World {
 pub const MAX_SHARDS: u64 = 8000
 pub const MAX_DROPS: u64 = 9000
 pub const MAX_EMBERS: u64 = 3000
+pub const MAX_PUFFS: u64 = 420
 
 pub fn World.new(seed: u32) -> World {
     let w = World {
@@ -156,8 +161,8 @@ pub fn World.new(seed: u32) -> World {
         flashes: Vec.with_capacity<Flash>(MAX_FLASH), ripples: Vec.with_capacity<Ripple>(MAX_EN)
         rings: Vec.with_capacity<Ring>(16)
         shards: Vec.with_capacity<Frag>(MAX_SHARDS), drops: Vec.with_capacity<Frag>(MAX_DROPS)
-        embers: Vec.with_capacity<Frag>(MAX_EMBERS)
-        shard_at: 0, drop_at: 0, ember_at: 0, budget: 1.0, thin: 1.0, gov: Governor.new()
+        embers: Vec.with_capacity<Frag>(MAX_EMBERS), puffs: Vec.with_capacity<Frag>(MAX_PUFFS), rush: 0.0
+        shard_at: 0, drop_at: 0, ember_at: 0, puff_at: 0, budget: 1.0, thin: 1.0, gov: Governor.new()
         stamps: Vec.with_capacity<f32>(MAX_STAMPS * 6), cues: Vec.with_capacity<f32>(256), cue_n: [0; 24]
         heat: 0.0, pick_n: 0.0
         cam: Cam { x: 0.0, z: 0.0, dist: 34.0, zoom: 1.0, punch: 0.0, punch_v: 0.0, trauma: 0.0, ox: 0.0, oy: 0.0, roll: 0.0 }
@@ -209,6 +214,8 @@ pub fn World.begin(mut w: World, seed: u32) {
     w.shards.clear()
     w.drops.clear()
     w.embers.clear()
+    w.puffs.clear()
+    w.rush = 0.0
     w.heat = 0.0
     w.stop = 0.0
     w.slow = 0.0

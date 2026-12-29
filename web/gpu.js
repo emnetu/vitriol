@@ -1,6 +1,9 @@
 // Draws what the Blood module lists. No game decisions here.
-const HDR = 'rgba16float', LIGHT = 512, SHADE = 1024, STAIN = 2048, TILE = 2048;
+const HDR = 'rgba16float', LIGHT = 512, SHADE = 1024, STAIN = 4096, TILE = 2048, SUN = 2048, SMOKE = 512;
 const KINDS = 6;
+// Slots in the module's mesh list, and in its lists of small things.
+const MESH = { chips: 6, figure: 10, blade: 11, gem: 12, stone: 13, far: 14, all: 20 };
+const [CHIP, , , , DROP, EMBER, GEM, SHOT, ORB, BOLT, BLADE, NOVA, LAMP, PUFF] = Array.from({ length: 14 }, (_, i) => i);
 
 class Gpu {
   static async open(canvas, wgsl, core, opts) {
@@ -29,7 +32,7 @@ class Gpu {
     const L = this.layouts = {
       frame: d.createBindGroupLayout({ entries: [{ binding: 0, visibility: V | P, buffer: {} }] }),
       fade: d.createBindGroupLayout({ entries: [{ binding: 0, visibility: P, buffer: {} }] }),
-      scene: d.createBindGroupLayout({ entries: [tex(0), tex(1), tex(2), tex(3), tex(4), smp(5), smp(6)] }),
+      scene: d.createBindGroupLayout({ entries: [tex(0), tex(1), tex(2), tex(3), tex(4), smp(5), smp(6), tex(7, P, 'depth'), { binding: 8, visibility: P, sampler: { type: 'comparison' } }, tex(9)] }),
       post: d.createBindGroupLayout({ entries: [tex(0), smp(1), tex(2, P | V)] }),
     };
     const lay = (...g) => d.createPipelineLayout({ bindGroupLayouts: g });
@@ -41,72 +44,78 @@ class Gpu {
     const ADD = { color: one('one', 'one'), alpha: one('one', 'one') };
     const OVER = { color: one('one', 'one-minus-src-alpha'), alpha: one('one', 'one-minus-src-alpha') };
     const MAX = { color: one('one', 'one', 'max'), alpha: one('one', 'one', 'max') };
-    const FADE = { color: one('zero', 'src'), alpha: one('zero', 'src') };
+    const TAKE = { color: one('one', 'one', 'reverse-subtract'), alpha: one('one', 'one', 'reverse-subtract') };
     const jobs = [];
     const pipe = (name, o) => jobs.push(d.createRenderPipelineAsync({
       label: name, layout: o.layout, vertex: { module: o.m, entryPoint: o.vs, buffers: o.buffers ?? [] },
-      fragment: { module: o.m, entryPoint: o.fs, targets: [{ format: o.format ?? HDR, blend: o.blend, writeMask: o.mask }] },
+      ...(o.fs ? { fragment: { module: o.m, entryPoint: o.fs, targets: [{ format: o.format ?? HDR, blend: o.blend }] } } : {}),
       primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull ?? 'none' },
       depthStencil: o.depth, multisample: { count: o.samples ?? 1 },
     }).then((p) => { this.p[name] = p; }));
     this.p = {};
     const F = lay(L.frame), FS = lay(L.frame, L.scene), FP = lay(L.frame, L.post);
-    for (const [n, buffers] of [['flash', [bit(0)]], ['gem', [bit(0)]], ['shot', [bit(0)]], ['orb', [bit(0)]], ['body', [body(0)]]]) {
+    for (const [n, buffers] of [['flash', [bit(0)]], ['orb', [bit(0)]], ['body', [body(0)]]]) {
       pipe('lamp_' + n, { m: maps, vs: 'lamp_' + n, fs: 'lamp', buffers, layout: F, blend: ADD, strip: true });
     }
-    pipe('shade_body', { m: maps, vs: 'shade_body', fs: 'shade', buffers: [body(0)], layout: F, blend: MAX, format: 'r8unorm', strip: true });
-    pipe('shade_player', { m: maps, vs: 'shade_player', fs: 'shade', layout: F, blend: MAX, format: 'r8unorm', strip: true });
+    for (const [n, buffers] of [['body', [body(0)]], ['bit', [bit(0)]], ['player', []]]) {
+      pipe('shade_' + n, { m: maps, vs: 'shade_' + n, fs: 'shade', buffers, layout: F, blend: ADD, format: 'rg8unorm', strip: true });
+    }
     const FF = lay(L.frame, L.fade);
-    pipe('stain', { m: maps, vs: 'stain', fs: 'stain_paint', buffers: [stamp], layout: F, blend: MAX, strip: true });
-    pipe('fade', { m: maps, vs: 'fullscreen', fs: 'stain_fade', layout: FF, blend: FADE });
+    pipe('stain', { m: maps, vs: 'stain', fs: 'stain_paint', buffers: [stamp], layout: F, blend: MAX, format: 'rg8unorm', strip: true });
+    pipe('fade', { m: maps, vs: 'fullscreen', fs: 'stain_fade', layout: FF, blend: TAKE, format: 'rg8unorm' });
     pipe('splat', { m: maps, vs: 'splat', fs: 'splat_paint', buffers: [bit(0)], layout: F, blend: ADD, strip: true });
     const Z = (write, cmp = 'less') => ({ format: 'depth24plus', depthWriteEnabled: write, depthCompare: cmp });
     const S = { m: scene, layout: FS, samples: this.msaa };
-    pipe('body', { ...S, vs: 'body', fs: 'body_paint', buffers: [mesh, body(3)], depth: Z(true) });
-    pipe('ground', { ...S, vs: 'ground', fs: 'ground_paint', strip: true, depth: Z(true) });
-    pipe('chip', { ...S, vs: 'chip', fs: 'chip_paint', buffers: [mesh, bit(3)], depth: Z(true) });
-    pipe('figure', { ...S, vs: 'figure', fs: 'figure_paint', buffers: [mesh, bit(3)], depth: Z(true) });
-    pipe('figure_top', { ...S, vs: 'figure', fs: 'figure_paint', buffers: [mesh, bit(3)], depth: Z(false, 'less-equal') });
-    pipe('ghost', { ...S, vs: 'figure', fs: 'figure_ghost', buffers: [mesh, bit(3)], depth: Z(false, 'greater'), blend: OVER, cull: 'back' });
-    pipe('blade', { ...S, vs: 'blade', fs: 'blade_paint', buffers: [mesh, bit(3)], depth: Z(true) });
-    pipe('gem', { ...S, vs: 'gem', fs: 'gem_paint', buffers: [mesh, bit(3)], depth: Z(true) });
+    const solid = (n, buffers, more = {}) => pipe(n, { ...S, vs: n, fs: n + '_paint', buffers, depth: Z(true), ...more });
+    // What the sun sees: the same shapes again, depth only.
+    const cast = (n, buffers) => pipe(n + '_sun', { m: scene, layout: F, vs: n + '_sun', buffers, depth: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 } });
+    solid('body', [mesh, body(3)]); cast('body', [mesh, body(3)]);
+    for (const n of ['chip', 'figure', 'blade', 'rock']) { solid(n, [mesh, bit(3)]); cast(n, [mesh, bit(3)]); }
+    solid('gem', [mesh, bit(3)]); solid('needle', [mesh, bit(3)]);
+    solid('ground', [], { strip: true });
+    pipe('hull', { ...S, vs: 'figure_hull', fs: 'hull_paint', buffers: [mesh, bit(3)], depth: Z(true) });
     pipe('fluid', { ...S, vs: 'fullscreen', fs: 'fluid', depth: Z(false), blend: OVER });
-    for (const [n, vs, fs] of [['spark', 'spark', 'ray'], ['shot', 'shot', 'ray'], ['bolt', 'bolt', 'bolt_paint'], ['trail', 'trail', 'trail_paint'], ['nova', 'nova', 'nova_paint']]) {
-      pipe(n, { ...S, vs, fs, buffers: [bit(0)], depth: Z(false), blend: ADD, strip: true });
-    }
+    for (const n of ['spark', 'shot', 'bolt', 'trail', 'nova', 'seed', 'puff']) pipe(n, { ...S, vs: n, fs: n + '_paint', buffers: [bit(0)], depth: Z(false), blend: OVER, strip: true });
     pipe('orb', { ...S, vs: 'orb', fs: 'orb_paint', buffers: [bit(0)], depth: Z(false, 'always'), blend: OVER, strip: true });
     pipe('mark', { ...S, vs: 'mark', fs: 'mark_paint', depth: Z(false), blend: OVER, strip: true });
     const Q = { m: post, layout: FP, vs: 'fullscreen' };
     pipe('bake', { m: post, layout: F, vs: 'fullscreen', fs: 'floor_bake', format: 'rgba8unorm' });
+    pipe('smoke', { m: post, layout: F, vs: 'fullscreen', fs: 'smoke_bake', format: 'rgba8unorm' });
     pipe('mip', { ...Q, fs: 'copy', format: 'rgba8unorm' });
     pipe('first', { ...Q, fs: 'first' });
     pipe('down', { ...Q, fs: 'down' });
     pipe('rise', { ...Q, fs: 'rise', blend: ADD });
-    pipe('finish', { ...Q, vs: 'metered', fs: 'finish', format: this.format });
+    pipe('finish', { ...Q, fs: 'finish', format: this.format });
     await Promise.all(jobs);
 
     const buf = (size, usage) => d.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST });
-    this.uni = buf(76 * 4, GPUBufferUsage.UNIFORM);
+    this.frame = new Float32Array(104);
+    this.uni = buf(104 * 4, GPUBufferUsage.UNIFORM);
     this.fadeU = buf(16, GPUBufferUsage.UNIFORM);
     this.bodyB = buf(64 * MAX_BODIES, GPUBufferUsage.VERTEX);
     this.bitB = buf(32 * (MAX_BITS + 8), GPUBufferUsage.VERTEX);
     this.stampB = buf(24 * 2400, GPUBufferUsage.VERTEX);
     this.me = new Float32Array(8);
     this.meshes = [];
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < MESH.all; k++) {
       const { v, i } = core.mesh(k);
       const vb = buf(v.byteLength, GPUBufferUsage.VERTEX), ib = buf(i.byteLength, GPUBufferUsage.INDEX);
       d.queue.writeBuffer(vb, 0, v); d.queue.writeBuffer(ib, 0, i);
       this.meshes.push({ vb, ib, n: i.length });
     }
+    const rocks = core.scenery();
+    this.rockB = buf(rocks.byteLength, GPUBufferUsage.VERTEX); this.rocks = rocks.length / 8;
+    d.queue.writeBuffer(this.rockB, 0, rocks);
     const T = GPUTextureUsage, both = T.RENDER_ATTACHMENT | T.TEXTURE_BINDING;
     const make = (w, h, format, usage = both, extra = {}) => d.createTexture({ size: [w, h], format, usage, ...extra });
     this.make = make;
     this.light = make(LIGHT, LIGHT, HDR).createView();
-    this.shade = make(SHADE, SHADE, 'r8unorm').createView();
-    this.stain = make(STAIN, STAIN, HDR).createView();
+    this.shade = make(SHADE, SHADE, 'rg8unorm').createView();
+    this.sun = make(SUN, SUN, 'depth32float').createView();
+    this.stain = make(STAIN, STAIN, 'rg8unorm').createView();
     this.lin = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.rep = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 });
+    this.cmp = d.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
     this.g0 = d.createBindGroup({ layout: L.frame, entries: [{ binding: 0, resource: { buffer: this.uni } }] });
     this.gFade = d.createBindGroup({ layout: L.fade, entries: [{ binding: 0, resource: { buffer: this.fadeU } }] });
     this.bakeFloor();
@@ -133,6 +142,8 @@ class Gpu {
     for (let l = 1; l < levels; l++) this.pass(enc, at(l), this.p.mip, [this.g0, this.postGroup(at(l - 1))]);
     this.device.queue.submit([enc.finish()]);
     this.floor = t.createView();
+    this.smoke = this.make(SMOKE, SMOKE, 'rgba8unorm').createView();
+    const e2 = this.device.createCommandEncoder(); this.pass(e2, this.smoke, this.p.smoke, [this.g0]); this.device.queue.submit([e2.finish()]);
   }
 
   resize(w, h) {
@@ -148,7 +159,7 @@ class Gpu {
     this.mips = [];
     let bw = w, bh = h;
     for (let i = 0; i < 6 && Math.min(bw, bh) > 8; i++) { bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1); this.mips.push(keep(this.make(bw, bh, HDR))); }
-    const E = [this.light, this.shade, this.stain, this.floor, this.fluid, this.lin, this.rep];
+    const E = [this.light, this.shade, this.stain, this.floor, this.fluid, this.lin, this.rep, this.sun, this.cmp, this.smoke];
     this.g1 = this.device.createBindGroup({ layout: this.layouts.scene, entries: E.map((resource, binding) => ({ binding, resource })) });
     this.gDown = [this.postGroup(this.hdr), ...this.mips.map((m) => this.postGroup(m))];
     this.gEnd = this.postGroup(this.hdr, this.mips[0]);
@@ -162,8 +173,9 @@ class Gpu {
     this.queued = (this.queued ?? 0) + 1;
     const done = () => { this.queued--; };
     if (this.canvas.width !== this.w || this.canvas.height !== this.h) this.resize(this.canvas.width, this.canvas.height);
-    const u = core.view(this.w / this.h);
-    u[72] = this.w; u[73] = this.h; u[74] = this.detail ?? 1; u[75] = 0;
+    const u = this.frame; u.set(core.view(this.w / this.h).subarray(0, 72));
+    u[72] = this.w; u[73] = this.h; u[74] = this.detail ?? 1;
+    this.daylight(u, core.s.t);
     q.writeBuffer(this.uni, 0, u);
     const bodies = core.bodies(), bits = core.bits(), stamps = core.stamps();
     if (bodies.n) q.writeBuffer(this.bodyB, 0, bodies.data);
@@ -174,7 +186,6 @@ class Gpu {
     if (stamps.n) q.writeBuffer(this.stampB, 0, stamps.data);
     const at = []; let sum = 1;
     for (const c of bits.counts) { at.push(sum); sum += c; }
-    const [SHARD, DROP, EMBER, GEM, SHOT, ORB, BOLT, BLADE, NOVA, LAMP] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
     const n = bits.counts;
     // Bodies are written in no order; sort counts by kind on the way in.
     const runs = this.sortBodies(bodies, q);
@@ -190,19 +201,20 @@ class Gpu {
     };
     let p = begin(this.light, undefined, undefined, this.timing && !this.reading ? { timestampWrites: { querySet: this.qs, beginningOfPassWriteIndex: 0 } } : {});
     if (bodies.n) { p.setPipeline(P.lamp_body); p.setVertexBuffer(0, this.bodyB); p.draw(4, bodies.n); }
-    quads(p, P.lamp_gem, GEM); quads(p, P.lamp_shot, SHOT); quads(p, P.lamp_orb, ORB); quads(p, P.lamp_flash, LAMP);
+    quads(p, P.lamp_orb, ORB); quads(p, P.lamp_flash, LAMP);
     p.end();
     p = begin(this.shade);
     if (bodies.n) { p.setPipeline(P.shade_body); p.setVertexBuffer(0, this.bodyB); p.draw(4, bodies.n); }
+    quads(p, P.shade_bit, GEM); quads(p, P.shade_bit, ORB);
     p.setPipeline(P.shade_player); p.draw(4); p.end();
 
-    // Stains cool in about a second and dry over most of a minute. Fading in steps keeps it cheap.
+    // Stains cool in a second and dry over a minute or so. Taking a little away in steps keeps it cheap.
     this.wait = (this.wait ?? 0) + dt;
-    const fade = this.wait > 0.12;
+    const fade = this.wait > 0.24;
     if (stamps.n || fade || this.wipe) {
       p = begin(this.stain, undefined, this.wipe ? 'clear' : 'load');
       if (fade && !this.wipe) {
-        q.writeBuffer(this.fadeU, 0, new Float32Array([Math.exp(-this.wait / 26), Math.exp(-this.wait / 0.9), 1, 1]));
+        q.writeBuffer(this.fadeU, 0, new Float32Array([1.01 / 255, Math.max(this.wait * 0.11, 1.01 / 255), 0, 0]));
         this.wait = 0;
         p.setPipeline(P.fade); p.setBindGroup(1, this.gFade); p.draw(3);
       }
@@ -211,29 +223,47 @@ class Gpu {
     }
     p = begin(this.fluid); quads(p, P.splat, DROP); p.end();
 
-    p = enc.beginRenderPass({
-      colorAttachments: [{ view: this.many ?? this.hdr, resolveTarget: this.many ? this.hdr : undefined, loadOp: 'clear', storeOp: this.many ? 'discard' : 'store', clearValue: [0.001, 0.0012, 0.002, 1] }],
-      depthStencilAttachment: { view: this.depth, depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1 },
-    });
-    p.setBindGroup(0, this.g0); p.setBindGroup(1, this.g1);
+    const alive = u[39] > 0.5 ? 1 : 0;
     const solid = (pipe, mesh, buffer, from, count, stride = 32) => {
       if (!count) return;
       const m = this.meshes[mesh];
       p.setPipeline(pipe); p.setVertexBuffer(0, m.vb); p.setIndexBuffer(m.ib, 'uint32');
       p.setVertexBuffer(1, buffer, from * stride, count * stride); p.drawIndexed(m.n, count);
     };
-    for (let k = 0; k < KINDS; k++) solid(P.body, k, this.bodyB, runs[k].from, runs[k].n, 64);
-    solid(P.figure, 7, this.bitB, 0, u[39] > 0.5 ? 1 : 0);
-    solid(P.blade, 8, this.bitB, at[BLADE], n[BLADE]);
-    solid(P.chip, 6, this.bitB, at[SHARD], n[SHARD]);
-    solid(P.gem, 9, this.bitB, at[GEM], n[GEM]);
+    // Everything that stands up is drawn once for the sun and once for the eye. A big crowd is seen from
+    // further away, so it gets the coarser sculptures.
+    const far = bodies.n > 420 || u[36] > 40 ? MESH.far : 0;
+    const upright = (sun) => {
+      const to = (n) => P[sun ? n + '_sun' : n];
+      for (let k = 0; k < KINDS; k++) solid(to('body'), k + (sun ? MESH.far : k === 5 ? 0 : far), this.bodyB, runs[k].from, runs[k].n, 64);
+      if (sun) solid(P.figure_sun, MESH.figure, this.bitB, 0, alive);
+      solid(to('blade'), MESH.blade, this.bitB, at[BLADE], n[BLADE]);
+      for (let k = 0; k < (sun ? 2 : 4); k++) solid(to('chip'), MESH.chips + k, this.bitB, at[CHIP + k], n[CHIP + k]);
+      solid(to('rock'), MESH.stone, this.rockB, 0, this.rocks);
+    };
+    p = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: this.sun, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1 } });
+    p.setBindGroup(0, this.g0); upright(true); p.end();
+
+    p = enc.beginRenderPass({
+      colorAttachments: [{ view: this.many ?? this.hdr, resolveTarget: this.many ? this.hdr : undefined, loadOp: 'clear', storeOp: this.many ? 'discard' : 'store', clearValue: [0.3, 0.32, 0.35, 1] }],
+      depthStencilAttachment: { view: this.depth, depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1 },
+    });
+    p.setBindGroup(0, this.g0); p.setBindGroup(1, this.g1);
+    upright(false);
+    solid(P.gem, MESH.gem, this.bitB, at[GEM], n[GEM]);
+    solid(P.needle, MESH.gem, this.bitB, at[SHOT], n[SHOT]);
     p.setPipeline(P.ground); p.draw(4);
-    if (n[DROP]) { p.setPipeline(P.fluid); p.draw(3); }
     quads(p, P.nova, NOVA);
-    quads(p, P.trail, BLADE, 36); quads(p, P.bolt, BOLT, 32); quads(p, P.shot, SHOT); quads(p, P.spark, EMBER);
     p.setPipeline(P.mark); p.draw(4);
-    solid(P.figure_top, 7, this.bitB, 0, u[39] > 0.5 ? 1 : 0);
-    solid(P.ghost, 7, this.bitB, 0, u[39] > 0.5 ? 1 : 0);
+    if (n[DROP]) { p.setPipeline(P.fluid); p.draw(3); }
+    quads(p, P.trail, BLADE, 36); quads(p, P.shot, SHOT); quads(p, P.puff, PUFF); quads(p, P.seed, NOVA);
+    quads(p, P.bolt, BOLT, 32); quads(p, P.spark, EMBER);
+    // You are drawn again nearer than anything else, so no crowd or cloud can hide you.
+    p.setViewport(0, 0, this.w, this.h, 0, 0.02);
+    solid(P.figure, MESH.figure, this.bitB, 0, alive);
+    p.setViewport(0, 0, this.w, this.h, 0.02, 0.04);
+    solid(P.hull, MESH.figure, this.bitB, 0, alive);
+    p.setViewport(0, 0, this.w, this.h, 0, 1);
     quads(p, P.orb, ORB);
     p.end();
 
@@ -257,6 +287,25 @@ class Gpu {
       }, () => { this.reading = false; });
     }
     return true;
+  }
+
+  // The sun crosses the dial in ten minutes, getting lower and redder, so the shadows tell the time.
+  daylight(u, t) {
+    const k = Math.min(1, Math.max(0, t / 600)), mix = (a, b, x = k) => a + (b - a) * x, late = k * k;
+    const az = mix(-0.95, 0.75), el = mix(0.74, 0.46), S = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+    u[75] = k;
+    u.set([...S, 0], 76);
+    u.set([mix(2.5, 2.7, late), mix(2.32, 1.62, late), mix(2.05, 0.92, late), 0], 80);
+    u.set([mix(0.4, 0.36, late), mix(0.45, 0.35, late), mix(0.53, 0.42, late), 0], 84);
+    // An orthographic view from the sun around whatever the camera sees, moved in whole texels so edges don't crawl.
+    const d = u[36], hx = Math.ceil(d * 0.9 + 4), hy = Math.ceil(d * 0.62 + 5), D = d + 40;
+    const rl = Math.hypot(S[2], S[0]), R = [S[2] / rl, 0, -S[0] / rl];
+    const U = [S[1] * R[2], S[2] * R[0] - S[0] * R[2], -S[1] * R[0]];
+    const c = [u[32], 0, u[33] - d * 0.02], tx = 2 * hx / SUN, ty = 2 * hy / SUN;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cx = Math.round(dot(c, R) / tx) * tx, cy = Math.round(dot(c, U) / ty) * ty, cz = dot(c, S);
+    u[79] = tx;
+    u.set([R[0] / hx, U[0] / hy, -S[0] / (2 * D), 0, R[1] / hx, U[1] / hy, -S[1] / (2 * D), 0, R[2] / hx, U[2] / hy, -S[2] / (2 * D), 0, -cx / hx, -cy / hy, 0.5 + cz / (2 * D), 1], 88);
   }
 
   // One buffer, grouped by kind, so each kind is one draw.

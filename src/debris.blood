@@ -29,56 +29,114 @@ fn World.put_ember(mut w: World, f: Frag) {
     }
 }
 
-/// Break a body of radius `r` along `(dx, dz)`: a forward cone of glass, a sheet of fluid, sparks.
-pub fn World.shatter(mut w: World, x: f32, z: f32, r: f32, dx: f32, dz: f32, push: f32, size: f32) {
-    // Thin out when the limits are close, so late kills still read.
-    let room = 1.0 - 0.72 * w.shards.len().to_f32() / (MAX_SHARDS.to_f32() * w.budget)
-    let go = 4.0 + push * 0.72
-    let n = ((13.0 + 11.0 * (size - 0.4)) * room.max(0.25)).to_u32()
-    for _i in 0..n {
-        let a = w.rng.f() * TAU
-        let q = w.rng.f().sqrt() * r
-        let cx = a.cos()
-        let cz = a.sin()
-        let fwd = w.rng.f()
-        let out = w.rng.span(0.8, 4.2)
-        let along = go * (0.25 + 1.15 * fwd * fwd)
-        let up = w.rng.span(1.5, 8.5) * (0.7 + push * 0.018)
-        let s = w.rng.f()
-        let f = Frag {
-            x: x + cx * q, y: w.rng.span(0.2, 1.1) * r * 1.3, z: z + cz * q
-            vx: dx * along + cx * out, vy: up, vz: dz * along + cz * out
-            size: (0.09 + 0.33 * s * s * s) * (0.8 + size * 0.22), ang: a, spin: w.rng.s() * 22.0, seed: w.rng.f()
-            heat: w.rng.span(0.45, 1.0), life: w.rng.span(1.6, 3.4)
-        }
-        w.put_shard(f)
+/// Dust and mist: soft, slow, and gone in a second or two. `kind` is 0 for stone dust, 1 for black mist, 2 for fire.
+pub fn World.puff(mut w: World, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, life: f32, kind: f32) {
+    let f = Frag { x, y, z, vx, vy, vz, size, ang: w.rng.f() * TAU, spin: w.rng.s() * 0.9, seed: w.rng.f(), heat: life, life, kind }
+    let cap = (MAX_PUFFS.to_f32() * w.budget).max(60.0).to_u64()
+    if w.puffs.len() < cap {
+        w.puffs.push(f)
+    } else {
+        w.puff_at = (w.puff_at + 1) % w.puffs.len()
+        w.puffs[w.puff_at] = f
     }
-    let m = ((17.0 + 15.0 * (size - 0.4)) * (1.0 - 0.72 * w.drops.len().to_f32() / (MAX_DROPS.to_f32() * w.budget)).max(0.25)).to_u32()
-    for _i in 0..m {
-        let a = w.rng.f() * TAU
-        let q = w.rng.f().sqrt() * r * 0.8
-        let fwd = w.rng.f()
-        let along = go * (0.1 + 1.35 * fwd)
-        let out = w.rng.span(0.3, 3.4)
+}
+
+/// One piece of a broken body, starting from where it sat on it.
+fn World.piece(mut w: World, x: f32, z: f32, r: f32, dx: f32, dz: f32, go: f32, size: f32, kind: f32, hot: f32, turn: f32) {
+    let a = w.rng.f() * TAU
+    let q = w.rng.f().sqrt() * r * 0.75
+    let (cx, cz) = (a.cos(), a.sin())
+    // Three parts along the blow, one part outward.
+    let along = go * w.rng.span(0.35, 1.0)
+    let out = go * w.rng.span(0.05, 0.34) + 0.6
+    let up = w.rng.span(2.2, 7.5) * (0.75 + go * 0.022)
+    let f = Frag {
+        x: x + cx * q, y: w.rng.span(0.35, 1.25) * r, z: z + cz * q
+        vx: dx * along + cx * out, vy: up, vz: dz * along + cz * out
+        size, ang: a, spin: w.rng.s() * turn, seed: w.rng.f(), heat: hot, life: w.rng.span(2.6, 4.6), kind
+    }
+    w.put_shard(f)
+}
+
+/// Break a body of radius `r` along `(dx, dz)`. The first few in any moment come apart into pieces
+/// big enough to recognise; in a slaughter the rest give fluid and splinters, so the screen can keep up.
+pub fn World.shatter(mut w: World, x: f32, z: f32, r: f32, dx: f32, dz: f32, push: f32, size: f32) {
+    let room = (1.0 - 0.8 * w.shards.len().to_f32() / (MAX_SHARDS.to_f32() * w.budget)).max(0.2)
+    let go = 5.0 + push * 0.62
+    w.rush += 1.0
+    let hero: u32 = if w.rush < 9.0 { 6 } else if w.rush < 26.0 { 3 } else { 1 }
+    for i in 0..hero {
+        let s = r * w.rng.span(0.36, 0.6)
+        w.piece(x, z, r, dx, dz, go * 0.72, s, if i % 3 == 2 { 1.0 } else { 0.0 }, 1.0, 11.0)
+    }
+    let mid = ((7.0 + 5.0 * (size - 0.4)) * room).to_u32()
+    for _i in 0..mid {
+        let s = w.rng.f()
+        w.piece(x, z, r, dx, dz, go, 0.08 + 0.17 * s * s, if s > 0.5 { 1.0 } else { 3.0 }, w.rng.span(0.5, 1.0), 20.0)
+    }
+    let thin = ((5.0 + 3.0 * (size - 0.4)) * room).to_u32()
+    for _i in 0..thin { w.piece(x, z, r, dx, dz, go * 1.25, w.rng.span(0.1, 0.3) * (0.8 + size * 0.2), 2.0, w.rng.span(0.3, 0.9), 26.0) }
+    // The fluid leaves as a sheet: heavy and slow at the root, fine and fast at the lip.
+    let wet = (1.0 - 0.8 * w.drops.len().to_f32() / (MAX_DROPS.to_f32() * w.budget)).max(0.2)
+    let n = ((24.0 + 16.0 * (size - 0.4)) * wet).to_u32()
+    let aim = dz.atan2(dx)
+    let calm = hyp(dx, dz) < 0.1
+    for _i in 0..n {
+        let far = w.rng.f()
+        let a = if calm { w.rng.f() * TAU } else { aim + w.rng.s() * (0.75 - 0.4 * far) }
+        let v = go * (0.18 + 1.25 * far)
+        let q = w.rng.f() * r * 0.6
         let s = w.rng.f()
         let f = Frag {
-            x: x + a.cos() * q, y: w.rng.span(0.3, 1.2) * r, z: z + a.sin() * q
-            vx: dx * along + a.cos() * out, vy: w.rng.span(1.0, 7.0), vz: dz * along + a.sin() * out
-            size: (0.1 + 0.4 * s * s * s) * (0.75 + size * 0.28), ang: 0.0, spin: 0.0, seed: w.rng.f()
-            heat: w.rng.span(0.3, 1.0), life: 4.0
+            x: x + a.cos() * q + w.rng.s() * r * 0.4, y: w.rng.span(0.3, 1.1) * r, z: z + a.sin() * q + w.rng.s() * r * 0.4
+            vx: a.cos() * v + w.rng.s() * 1.1, vy: w.rng.span(1.4, 6.2) * (0.6 + 0.6 * far), vz: a.sin() * v + w.rng.s() * 1.1
+            size: (0.055 + 0.36 * s * s * s * (1.15 - far)) * (0.7 + size * 0.3), ang: 0.0, spin: 0.0, seed: w.rng.f()
+            heat: w.rng.span(0.4, 1.0), life: 4.0, kind: 0.0
         }
         w.put_drop(f)
     }
-    let k = (5.0 + 4.0 * size).to_u32()
-    for _i in 0..k {
-        let a = w.rng.f() * TAU
-        let out = w.rng.span(2.0, 9.0)
+    for _i in 0..(2.0 + 2.0 * size).min(if w.rush < 14.0 { 9.0 } else { 2.0 }).to_u32() {
+        let a = aim + w.rng.s() * 0.9
+        let v = go * w.rng.span(0.6, 2.0)
         let f = Frag {
-            x, y: r, z, vx: dx * go * w.rng.span(0.4, 1.9) + a.cos() * out, vy: w.rng.span(2.0, 10.0)
-            vz: dz * go * w.rng.span(0.4, 1.9) + a.sin() * out
-            size: w.rng.span(0.02, 0.05), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: 1.0, life: w.rng.span(0.25, 0.7)
+            x, y: r, z, vx: a.cos() * v, vy: w.rng.span(2.0, 9.0), vz: a.sin() * v
+            size: w.rng.span(0.014, 0.034), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: 1.0, life: w.rng.span(0.1, 0.34), kind: 0.0
         }
         w.put_ember(f)
+    }
+    if w.rush < 14.0 {
+        for _i in 0..2 {
+            let v = go * w.rng.span(0.12, 0.4)
+            w.puff(x, r * 0.8, z, dx * v + w.rng.s(), 0.7, dz * v + w.rng.s(), r * w.rng.span(0.8, 1.3), w.rng.span(0.45, 0.8), 1.0)
+        }
+    }
+}
+
+/// Stone and dust thrown out of the floor by a blast.
+pub fn World.quarry(mut w: World, x: f32, z: f32, r: f32) {
+    let n = (r * 7.0).to_u32()
+    for _i in 0..n {
+        let a = w.rng.f() * TAU
+        let s = w.rng.f()
+        let v = w.rng.span(5.0, 17.0)
+        let f = Frag {
+            x: x + a.cos() * r * 0.2, y: 0.2, z: z + a.sin() * r * 0.2, vx: a.cos() * v, vy: w.rng.span(5.0, 15.0), vz: a.sin() * v
+            size: 0.08 + 0.34 * s * s * s, ang: a, spin: w.rng.s() * 16.0, seed: w.rng.f(), heat: 0.0, life: w.rng.span(2.4, 4.4), kind: if s > 0.4 { 1.0 } else { 3.0 }
+        }
+        // Stone is told from glass by a heat below nothing.
+        f.heat = -1.0
+        w.put_shard(f)
+    }
+    let ring = (r * 4.5).to_u32()
+    for i in 0..ring {
+        let a = (i.to_f32() + w.rng.f()) * TAU / ring.to_f32()
+        let v = r * w.rng.span(1.9, 3.1)
+        w.puff(x + a.cos() * r * 0.25, 0.5, z + a.sin() * r * 0.25, a.cos() * v, w.rng.span(0.4, 1.6), a.sin() * v, w.rng.span(0.9, 1.7), w.rng.span(0.9, 1.9), 0.0)
+    }
+    for _i in 0..(r * 1.3).to_u32() {
+        let a = w.rng.f() * TAU
+        let v = w.rng.span(0.5, 4.0)
+        w.puff(x, 0.8, z, a.cos() * v, w.rng.span(3.0, 8.0), a.sin() * v, w.rng.span(0.8, 1.6), w.rng.span(0.35, 0.75), 2.0)
     }
 }
 
@@ -88,7 +146,7 @@ pub fn World.bleed(mut w: World, x: f32, y: f32, z: f32, dx: f32, dz: f32, push:
         let go = 2.0 + push * w.rng.span(0.2, 0.7)
         let f = Frag {
             x, y, z, vx: dx * go + w.rng.s() * 2.2, vy: w.rng.span(1.0, 5.0), vz: dz * go + w.rng.s() * 2.2
-            size: w.rng.span(0.1, 0.22), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: w.rng.span(0.4, 1.0), life: 3.0
+            size: w.rng.span(0.1, 0.22), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: w.rng.span(0.4, 1.0), life: 3.0, kind: 0.0
         }
         w.put_drop(f)
     }
@@ -99,7 +157,7 @@ pub fn World.spark(mut w: World, x: f32, y: f32, z: f32, vx: f32, vz: f32, n: u3
     for _i in 0..n {
         let f = Frag {
             x, y, z, vx: vx * w.rng.f() + w.rng.s() * 5.0, vy: w.rng.span(0.0, 7.0), vz: vz * w.rng.f() + w.rng.s() * 5.0
-            size: w.rng.span(0.015, 0.035), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: 1.0, life: w.rng.span(0.12, 0.4)
+            size: w.rng.span(0.015, 0.035), ang: 0.0, spin: 0.0, seed: w.rng.f(), heat: 1.0, life: w.rng.span(0.12, 0.4), kind: 0.0
         }
         w.put_ember(f)
     }
@@ -143,7 +201,7 @@ pub fn World.debris(mut w: World, dt: f32) {
             w.shards.truncate(last)
             continue
         }
-        f.heat = (f.heat - dt * 0.75).max(0.0)
+        if f.heat > 0.0 { f.heat = (f.heat - dt * 2.4).max(0.0) }
         let floor = f.size * 0.3
         if f.y > floor || f.vy > 0.0 {
             f.vy -= G * dt
@@ -182,11 +240,11 @@ pub fn World.debris(mut w: World, dt: f32) {
         f.x += f.vx * dt
         f.y += f.vy * dt
         f.z += f.vz * dt
-        f.heat = (f.heat - dt * 0.9).max(0.0)
+        f.heat = (f.heat - dt * 5.0).max(0.0)
         if f.y <= 0.03 || f.life <= 0.0 {
             let go = hyp(f.vx, f.vz)
             let k = (go * 0.12).min(1.0) / go.max(0.01)
-            w.stamp(f.x, f.z, f.size * 1.5, f.heat, f.vx * k, f.vz * k)
+            w.stamp(f.x, f.z, f.size * 1.9, f.heat, f.vx * k, f.vz * k)
             if f.size > 0.24 && f.vy < -6.0 {
                 // Splash: one drop becomes two small ones that skip on.
                 let c = Frag { ..f }
@@ -210,6 +268,28 @@ pub fn World.debris(mut w: World, dt: f32) {
         w.drops[i] = f
         i += 1
     }
+    i = 0
+    let still = (0.0 - 3.4 * dt).exp()
+    while i < w.puffs.len() {
+        let f = w.puffs[i]
+        f.life -= dt
+        if f.life <= 0.0 {
+            let last = w.puffs.len() - 1
+            w.puffs[i] = w.puffs[last]
+            w.puffs.truncate(last)
+            continue
+        }
+        f.vx *= still
+        f.vz *= still
+        f.vy = f.vy * still + 0.5 * dt
+        f.x += f.vx * dt
+        f.y += f.vy * dt
+        f.z += f.vz * dt
+        f.ang += f.spin * dt
+        w.puffs[i] = f
+        i += 1
+    }
+    w.rush *= (0.0 - 9.0 * dt).exp()
     i = 0
     let air = (0.0 - 2.2 * dt).exp()
     while i < w.embers.len() {

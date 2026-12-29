@@ -1,5 +1,6 @@
 /// Every mesh in the game, built from arithmetic. Eight floats a vertex: position, normal, which
-/// part of the body it belongs to (0 is the fluid, the rest are shards), and how far along that part.
+/// part of the body it is (0 fluid, 1 glass, 2 the coal, 3 under the coat, 10 up a plate of the Vessel),
+/// and how open or how far along that part.
 namespace vitriol
 
 pub struct Mesh { v: Vec<f32>, ix: Vec<u32> }
@@ -82,47 +83,6 @@ fn Mesh.ball(mut m: Mesh, depth: u32) {
     for i in ix { m.ix.push(i) }
 }
 
-/// A splinter: a long, uneven double pyramid standing on its base.
-fn Mesh.splinter(mut m: Mesh, part: f32) {
-    let top: (f32, f32, f32) = (0.03, 1.0, 0.0)
-    let low: (f32, f32, f32) = (0.0, -0.25, 0.0)
-    let a: (f32, f32, f32) = (0.17, 0.22, 0.04)
-    let b: (f32, f32, f32) = (-0.05, 0.3, 0.11)
-    let c: (f32, f32, f32) = (-0.15, 0.18, -0.02)
-    let d: (f32, f32, f32) = (0.02, 0.26, -0.12)
-    m.face(top, b, a, part)
-    m.face(top, c, b, part)
-    m.face(top, d, c, part)
-    m.face(top, a, d, part)
-    m.face(low, a, b, part)
-    m.face(low, b, c, part)
-    m.face(low, c, d, part)
-    m.face(low, d, a, part)
-}
-
-/// The figure: a hooded shape turned on a lathe, narrow at the waist, with an uneven hem.
-fn Mesh.figure(mut m: Mesh) {
-    let rows: [f32; 26] = [
-        0.62, 0.02, 0.5, 0.28, 0.38, 0.62, 0.3, 0.92, 0.33, 1.16, 0.4, 1.34, 0.3, 1.46
-        0.17, 1.52, 0.21, 1.64, 0.24, 1.78, 0.19, 1.95, 0.09, 2.1, 0.0, 2.24
-    ]
-    let sides: u32 = 11
-    for r in 0..12 {
-        let (r0, y0) = (rows[r * 2], rows[r * 2 + 1])
-        let (r1, y1) = (rows[r * 2 + 2], rows[r * 2 + 3])
-        for s in 0..sides {
-            let a0 = s.to_f32() * TAU / sides.to_f32()
-            let a1 = (s + 1).to_f32() * TAU / sides.to_f32()
-            let p0 = (r0 * a0.sin(), y0, r0 * a0.cos())
-            let p1 = (r0 * a1.sin(), y0, r0 * a1.cos())
-            let q0 = (r1 * a0.sin(), y1, r1 * a0.cos())
-            let q1 = (r1 * a1.sin(), y1, r1 * a1.cos())
-            m.face(p0, p1, q1, 0.0)
-            if r1 > 0.0 { m.face(p0, q1, q0, 0.0) }
-        }
-    }
-}
-
 /// A crescent of glass: its outer edge is keen, its back is thick. `x` runs along the swing.
 fn Mesh.crescent(mut m: Mesh) {
     let n: u32 = 12
@@ -147,9 +107,6 @@ fn Mesh.crescent(mut m: Mesh) {
     }
 }
 
-@inline
-fn v3(x: f32, y: f32, z: f32) -> (f32, f32, f32) { (x, y, z) }
-
 fn Mesh.octa(mut m: Mesh) {
     let t: (f32, f32, f32) = (0.0, 1.0, 0.0)
     let b: (f32, f32, f32) = (0.0, -1.0, 0.0)
@@ -163,21 +120,41 @@ fn Mesh.octa(mut m: Mesh) {
     }
 }
 
-/// 0-5 the enemies, 6 a splinter, 7 the figure, 8 a blade, 9 a gem.
+pub const MESHES: u32 = 20
+/// How finely each enemy is skinned, near and far.
+const CELL_NEAR: [f32; 6] = [0.125, 0.135, 0.125, 0.14, 0.19, 0.06]
+const CELL_FAR: [f32; 6] = [0.2, 0.2, 0.2, 0.22, 0.26, 0.08]
+
+/// 0-5 the enemies, 6-9 fragments (plate, wedge, splinter, flake), 10 the figure, 11 a blade, 12 a gem,
+/// 13 a standing stone, 14-19 the enemies again, coarser.
 pub fn build_mesh(kind: u32) -> Mesh {
     let m = Mesh { v: [], ix: [] }
-    let shards: [u32; 6] = [5, 12, 9, 7, 2, 30]
     if kind < 6 {
-        m.ball(if kind == HULK { 3 } else if kind == BOSS { 4 } else { 2 })
-        for s in 0..shards[kind.to_u64()] { m.splinter((s + 1).to_f32()) }
+        m.cast(kind, CELL_NEAR[kind.to_u64()], 0.0)
+        m.arm(kind)
     } else if kind == 6 {
-        m.splinter(0.0)
+        m.shell(3, 6, 0.7, 0.84)
     } else if kind == 7 {
-        m.figure()
+        m.shell(8, 5, 0.6, 0.2)
     } else if kind == 8 {
+        m.blade_of(v3(0.0, -0.45, 0.0), v3(0.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), 1.3, 0.36, 1.0)
+    } else if kind == 9 {
+        m.shell(12, 4, 0.5, 0.86)
+    } else if kind == 10 {
+        m.cast(6, 0.034, 0.0)
+        m.cast(7, 0.034, 3.0)
+        // The lance: a long dark shaft and a head of bright steel.
+        m.blade_of(v3(0.4, 0.86, -0.62), v3(0.0, 0.26, 1.0), v3(1.0, 0.0, 0.0), 1.75, 0.055, 3.0)
+        m.blade_of(v3(0.4, 1.24, 0.86), v3(0.0, 0.26, 1.0), v3(1.0, 0.0, 0.0), 0.72, 0.17, 4.0)
+    } else if kind == 11 {
         m.crescent()
-    } else {
+    } else if kind == 12 {
         m.octa()
+    } else if kind == 13 {
+        m.stone()
+    } else {
+        m.cast(kind - 14, CELL_FAR[(kind - 14).to_u64()], 0.0)
+        m.arm(kind - 14)
     }
     m
 }
