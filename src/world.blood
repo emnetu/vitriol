@@ -67,7 +67,7 @@ pub struct Gem { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, value: f32, 
 @derive(Copy)
 pub struct Bolt { x0: f32, z0: f32, x1: f32, z1: f32, age: f32, life: f32, seed: f32, width: f32 }
 @derive(Copy)
-pub struct Chain { x: f32, z: f32, left: u32, wait: f32, dmg: f32, mark: u32, width: f32 }
+pub struct Chain { x: f32, z: f32, ux: f32, uz: f32, left: u32, wait: f32, dmg: f32, mark: u32, width: f32 }
 /// A blast: thrown, then it gathers, then its front sweeps outward.
 @derive(Copy)
 pub struct Nova { x0: f32, z0: f32, x: f32, z: f32, t: f32, stage: u32, r: f32, front: f32, dmg: f32, killed: u32, echo: u32 }
@@ -99,7 +99,13 @@ pub struct World {
     phase: u32
     /// Run clock, the clock effects animate on, and the wall clock.
     t: f32, ft: f32, rt: f32
-    px: f32, pz: f32, pvx: f32, pvz: f32, face: f32
+    px: f32, pz: f32, pvx: f32, pvz: f32
+    /// Where the player points: an angle, how far out, and whether the weapons are held to it.
+    face: f32, far: f32, fire: bool
+    /// How far the halo has been pulled toward the aim.
+    lx: f32, lz: f32
+    /// Shape of the window, so the crowd can arrive from outside it.
+    aspect: f32
     hp: f32, hurt: f32, safe: f32, regen: f32, fallen: f32
     level: u32, xp: f32, need: f32, owed: u32, kills: u32
     arms: [u32; 4]
@@ -146,7 +152,7 @@ pub const MAX_PUFFS: u64 = 420
 pub fn World.new(seed: u32) -> World {
     let w = World {
         rng: Rng.of(seed), phase: TITLE, t: 0.0, ft: 0.0, rt: 0.0
-        px: 0.0, pz: 0.0, pvx: 0.0, pvz: 0.0, face: 0.0
+        px: 0.0, pz: 0.0, pvx: 0.0, pvz: 0.0, face: 0.0, far: 8.0, fire: true, lx: 0.0, lz: 0.0, aspect: 1.6
         hp: 100.0, hurt: 0.0, safe: 0.0, regen: 0.0, fallen: 0.0
         level: 1, xp: 0.0, need: 5.0, owed: 0, kills: 0
         arms: [1, 0, 0, 0], gifts: [0; 7], offer: [0; 3], extra: 0.0, dealt: [0.0; 4], tolls: [0.0; 3], cools: [0.0; 4]
@@ -181,6 +187,8 @@ pub fn World.begin(mut w: World, seed: u32) {
     w.pz = 0.0
     w.pvx = 0.0
     w.pvz = 0.0
+    w.lx = 0.0
+    w.lz = 0.0
     w.level = 1
     w.xp = 0.0
     w.need = need_for(1)

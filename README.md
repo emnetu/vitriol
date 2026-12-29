@@ -1,8 +1,8 @@
 # Vitriol
 
 A ten-minute survivor game written in [Blood](https://github.com/anomalyco/blood), compiled to
-WebAssembly and drawn with WebGPU. Your weapons fire on their own. You steer, choose upgrades, hold out
-for ten minutes and then break the Vessel.
+WebAssembly and drawn with WebGPU. You move and you aim: nothing looks for
+a target on its own. Choose upgrades, hold out for ten minutes and then break the Vessel.
 
 ## Play
 
@@ -12,15 +12,27 @@ This serves the built game at http://localhost:8014 on this machine only and ope
 single file, so double-clicking `dist/index.html` works too. It needs a browser with WebGPU: a current
 Chrome or Edge, or Safari 26.
 
-| Key | |
+| Computer | |
 | --- | --- |
 | WASD or arrows | Move |
+| Mouse or trackpad pointer | Aim. Weapons fire at it for as long as you play, with nothing to hold down |
 | 1 2 3, or arrows and Enter | Choose an upgrade |
 | Esc or P | Pause |
 | R or Enter | Go again after a run |
 | Two-finger scroll, or + and - | Zoom |
 | M | Sound on or off |
 | Shift+F | Frame counter |
+
+| Phone | |
+| --- | --- |
+| Drag one finger, anywhere, any direction | Move and aim that way |
+| Drag only a little | Turn and fire without moving |
+| Lift | Stop moving and firing |
+| Second finger | Aim apart from moving |
+| Tap | Choose an upgrade, pause |
+
+On a phone nothing is drawn for the controls. A drag counts from where the finger landed, and that point
+follows a finger that travels far, so turning round is always one short stroke.
 
 "Less shake and flashing" is on the start and pause screens. It follows your system's reduced motion
 setting the first time.
@@ -73,6 +85,12 @@ Each colour has one job, and the interface keeps to the same rule:
 Kills soak the stone. Fluid lands wet, sinks in within seconds and leaves a stain that fades over about
 half a minute, so the floor never goes black.
 
+## Aiming
+
+Needles fly where you point. Arc needs someone roughly in front of you for its first leap and then finds
+its own way. Collapse opens where you point. Halo circles you and leans toward your aim. A notch on the ring round
+your feet shows the direction. Standing still without aiming loses in about twenty seconds.
+
 ## Trying things out
 
 Add these to the address, for example `?play&bot&meter`:
@@ -107,7 +125,7 @@ with software graphics, peaked at 1,924 enemies.
 - Everything the brief ruled out: multiplayer, accounts, saved progress, story, extra maps. Only the
   sound, effects and zoom settings are remembered.
 - Pulse. The page needs one canvas and five small screens, so plain HTML did the job.
-- Gamepad and touch controls.
+- Gamepad controls.
 - Weapon evolutions and a second boss phase. The boss has three attacks and speeds up as it weakens.
 - True reflections. Oil and glass reflect a sky drawn in the shader and nearby flashes, not each other.
 

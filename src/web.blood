@@ -31,6 +31,14 @@ pub fn vt_frame(h: u64, dt: f32, x: f32, z: f32) {
     }
 }
 
+/// Where the player points: a direction, how far out, and 1 while the weapons should go there.
+@export("vt_aim")
+pub fn vt_aim(h: u64, x: f32, z: f32, far: f32, fire: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.aim(x, z, far, fire > 0)
+}
+
 @export("vt_take")
 pub fn vt_take(h: u64, slot: u32) -> bool {
     let .Some(w) = std.hot.try_box_take<World>(h) else { return false }
@@ -71,7 +79,7 @@ pub fn vt_state(h: u64, mut o: [f32]) {
     if w.boss_n == 1 {
         for i in 0..w.en.len() { if w.en[i].kind == BOSS { boss = sat(w.en[i].hp / w.en[i].top) } }
     }
-    let v: [f32; 41] = [
+    let v: [f32; 44] = [
         w.phase.to_f32(), w.t, w.hp, w.top_hp(), w.level.to_f32(), w.xp, w.need, w.kills.to_f32()
         w.offer[0].to_f32(), w.offer[1].to_f32(), w.offer[2].to_f32()
         w.arms[0].to_f32(), w.arms[1].to_f32(), w.arms[2].to_f32(), w.arms[3].to_f32()
@@ -80,9 +88,9 @@ pub fn vt_state(h: u64, mut o: [f32]) {
         w.dealt[0], w.dealt[1], w.dealt[2], w.dealt[3]
         w.en.len().to_f32(), (w.shards.len() + w.drops.len() + w.embers.len()).to_f32()
         boss, w.boss_n.to_f32(), w.hurt, w.heat, w.scale, w.fallen, w.px, w.pz, w.cam.dist, w.won_t
-        w.tolls[0], w.tolls[1], w.tolls[2]
+        w.tolls[0], w.tolls[1], w.tolls[2], w.face, w.far, if w.fire { 1.0 } else { 0.0 }
     ]
-    for i in 0..41 { if i < o.len() { o[i] = v[i] } }
+    for i in 0..44 { if i < o.len() { o[i] = v[i] } }
 }
 
 /// The camera and the clock, as the shaders' `Frame` struct expects them.
@@ -93,8 +101,8 @@ pub fn vt_view(h: u64, aspect: f32, mut o: [f32]) {
     if o.len() < 72 { return }
     let pitch: f32 = 0.98
     let d = (w.cam.dist * w.cam.zoom - w.cam.punch * w.cam.dist * 0.022).max(9.0)
-    // Narrow windows step back so the sides stay in view.
-    if aspect < 1.5 { d *= 1.5 / aspect.max(0.6) }
+    w.aspect = clampf(aspect, 0.4, 2.6)
+    d *= stand_back(aspect)
     let (sp, cp) = (pitch.sin(), pitch.cos())
     // Camera axes: right, up, back.
     let (cr, sr) = (w.cam.roll.cos(), w.cam.roll.sin())
@@ -254,7 +262,7 @@ pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
         for j in 0..H_COUNT[w.arms[HALO].to_u64()] {
             if n >= most { break }
             let (a, r, way) = w.blade(j)
-            put4(mut o, n * 8, w.px, 0.85, w.pz, r)
+            put4(mut o, n * 8, w.px + w.lx, 0.85, w.pz + w.lz, r)
             put4(mut o, n * 8 + 4, a, way, w.area(), 0.0)
             n += 1
         }

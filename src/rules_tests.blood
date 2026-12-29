@@ -272,3 +272,52 @@ test "quality comes back when there is room, and stays put on a slow screen" {
     for _i in 0..600 { q.step(33.3, 5.0) }
     assert q.rung == 0
 }
+
+// ---- aiming
+
+test "needles go where you point, not at the nearest body" {
+    let w = playing(30)
+    assert w.add(HULK, 5.0, 0.0, 1.0)
+    let top = w.en[0].hp
+    w.aim(0.0, -1.0, 8.0, true)
+    for _i in 0..40 { w.arsenal(1.0 / 60.0) }
+    assert near(w.en[0].hp, top)
+    w.index()
+    w.aim(1.0, 0.0, 8.0, true)
+    for _i in 0..40 { w.arsenal(1.0 / 60.0) }
+    assert w.en[0].hp < top
+}
+
+test "nothing is thrown until you aim" {
+    let w = playing(31)
+    w.arms = [4, 0, 4, 4]
+    assert w.add(HULK, 5.0, 0.0, 1.0)
+    w.index()
+    w.aim(1.0, 0.0, 5.0, false)
+    for _i in 0..120 { w.arsenal(1.0 / 60.0) }
+    assert w.shots.len() == 0 && w.chains.len() == 0 && w.novas.len() == 0
+}
+
+test "an arc ignores what is behind you" {
+    let w = playing(32)
+    w.arms = [0, 0, 1, 0]
+    assert w.add(HULK, 5.0, 0.0, 1.0)
+    let top = w.en[0].hp
+    w.index()
+    w.aim(-1.0, 0.0, 8.0, true)
+    for _i in 0..90 { w.arsenal(1.0 / 60.0) }
+    assert near(w.en[0].hp, top)
+    w.aim(1.0, 0.0, 8.0, true)
+    for _i in 0..90 { w.arsenal(1.0 / 60.0) }
+    assert w.en[0].hp < top
+}
+
+test "a collapse lands on the mark" {
+    let w = playing(33)
+    w.arms = [0, 0, 0, 1]
+    w.cools[NOVA] = 0.0
+    w.aim(0.0, 1.0, 9.0, true)
+    w.arsenal(1.0 / 60.0)
+    assert w.novas.len() == 1
+    assert near(w.novas[0].x, 0.0) && near(w.novas[0].z, 9.0)
+}

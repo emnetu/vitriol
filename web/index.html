@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Vitriol</title>
 <style>/*{{style}}*/</style>
 <canvas id="view" aria-label="The arena"></canvas>
@@ -12,16 +12,22 @@
   <div id="tally"><span id="level"></span><span id="kills"></span></div>
   <div id="health"><b><i></i></b><span></span></div>
   <div id="kit"></div>
+  <button id="hold" aria-label="Pause"><i></i><i></i></button>
 </div>
 <main id="title" class="sheet" hidden>
   <h1>Vitriol</h1>
   <p>Hold out for ten minutes. Then break what comes for you.</p>
   <button id="start" class="solid">Begin<kbd>Enter</kbd></button>
-  <dl>
+  <dl class="desk">
     <div><dt>Move</dt><dd>W A S D or arrow keys</dd></div>
-    <div><dt>Weapons</dt><dd>Aim and fire on their own</dd></div>
+    <div><dt>Aim</dt><dd>Point with the mouse or trackpad</dd></div>
     <div><dt>Zoom</dt><dd>Two-finger scroll, or + and &minus;</dd></div>
     <div><dt>Pause</dt><dd>Esc</dd></div>
+  </dl>
+  <dl class="hand">
+    <div><dt>Drag anywhere</dt><dd>Move and aim that way</dd></div>
+    <div><dt>Short drag</dt><dd>Turn and fire on the spot</dd></div>
+    <div><dt>Second finger</dt><dd>Aim apart from moving</dd></div>
   </dl>
   <div class="switches"></div>
 </main>

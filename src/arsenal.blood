@@ -1,4 +1,4 @@
-/// The four weapons. All of them aim themselves.
+/// The four weapons. None of them looks for a target: they go where the player points.
 namespace vitriol
 
 pub const NEEDLE: u64 = 0
@@ -22,26 +22,52 @@ const V_WAIT: [f32; 5] = [0.0, 5.6, 5.0, 4.4, 3.6]
 const V_R: [f32; 5] = [0.0, 5.6, 6.6, 7.4, 8.4]
 const V_DMG: [f32; 5] = [0.0, 75.0, 110.0, 150.0, 220.0]
 
-/// Index of the closest living enemy within `far`, or -1.
-pub fn World.closest(w: World, x: f32, z: f32, far: f32) -> i32 {
+/// Point the weapons along `(x, z)`, `far` metres out. Nothing is thrown while `fire` is false.
+pub fn World.aim(mut w: World, x: f32, z: f32, far: f32, fire: bool) {
+    if hyp(x, z) > 0.01 { w.face = x.atan2(z) }
+    w.far = clampf(far, 2.5, 17.0)
+    w.fire = fire
+}
+
+/// Index of the closest living enemy within `far` and inside a cone around the aim, or -1.
+/// `cone` is the cosine of its half angle; -2 looks all the way round.
+pub fn World.closest(w: World, far: f32, cone: f32) -> i32 {
     let best: i32 = -1
-    let bd = far * far
+    let bd: f32 = far
+    let (ux, uz) = (w.face.sin(), w.face.cos())
     for i in 0..w.en.len() {
         let e = w.en[i]
         if e.dying > 0.0 || e.grow < 0.25 { continue }
-        let dx = e.x - x
-        let dz = e.z - z
-        let d = dx * dx + dz * dz - e.r * e.r
-        if d < bd {
-            bd = d
+        let dx = e.x - w.px
+        let dz = e.z - w.pz
+        let l = hyp(dx, dz).max(0.01)
+        // A big body counts as soon as any of it is in the cone.
+        if (dx * ux + dz * uz + e.r * 0.5) / l < cone { continue }
+        if l - e.r < bd {
+            bd = l - e.r
             best = i.to_i32()
         }
     }
     best
 }
 
+/// The start screen and the test bot have nobody to point for them.
+fn World.point(mut w: World, dt: f32) {
+    let i = w.closest(18.0, -2.0)
+    w.fire = i >= 0
+    if i < 0 { return }
+    let e = w.en[i.to_u64()]
+    let d = hyp(e.x - w.px, e.z - w.pz)
+    let want = (e.x + e.vx * d / 46.0 - w.px).atan2(e.z + e.vz * d / 46.0 - w.pz)
+    let turn = want - w.face
+    turn -= (turn / TAU).round() * TAU
+    w.face += turn * ease(14.0, dt)
+    w.far = clampf(d + 3.0, 4.0, 13.0)
+}
+
 pub fn World.arsenal(mut w: World, dt: f32) {
-    for k in 0..4 { w.cools[k] -= dt * w.haste() }
+    if w.bot || w.phase == TITLE { w.point(dt) }
+    for k in 0..4 { w.cools[k] = (w.cools[k] - dt * w.haste()).max(-0.1) }
     w.needles(dt)
     if w.arms[HALO] > 0 { w.halo(dt) }
     w.arcs(dt)
@@ -50,33 +76,23 @@ pub fn World.arsenal(mut w: World, dt: f32) {
 
 fn World.needles(mut w: World, dt: f32) {
     let lv = w.arms[NEEDLE].to_u64()
-    if lv > 0 && w.cools[NEEDLE] <= 0.0 {
-        let i = w.closest(w.px, w.pz, 18.0)
-        if i < 0 {
-            w.cools[NEEDLE] = 0.05
-        } else {
-            w.cools[NEEDLE] += 1.0 / N_RATE[lv]
-            if w.cools[NEEDLE] < 0.0 { w.cools[NEEDLE] = 0.0 }
-            let e = w.en[i.to_u64()]
-            let d = hyp(e.x - w.px, e.z - w.pz)
-            // Lead the target a little.
-            let a = (e.x + e.vx * d / 46.0 - w.px).atan2(e.z + e.vz * d / 46.0 - w.pz)
-            w.face = a
-            let n = N_COUNT[lv]
-            for j in 0..n {
-                if w.shots.len() >= MAX_SHOTS { break }
-                let off = (j.to_f32() - (n - 1).to_f32() * 0.5) * 0.1 + w.rng.s() * 0.025
-                let b = a + off
-                let sx = b.sin()
-                let sz = b.cos()
-                w.shots.push(Shot {
-                    x: w.px + sx * 0.7, z: w.pz + sz * 0.7, vx: sx * 46.0, vz: sz * 46.0
-                    life: 0.44, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
-                })
-            }
-            w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 2.6, 0.22, 1.0, 0.9, 0.75, 0.07)
-            w.cue(0, w.px, 0.3, w.rng.span(0.94, 1.08))
+    if lv > 0 && w.fire && w.cools[NEEDLE] <= 0.0 {
+        w.cools[NEEDLE] = (w.cools[NEEDLE] + 1.0 / N_RATE[lv]).max(0.0)
+        let a = w.face
+        let n = N_COUNT[lv]
+        for j in 0..n {
+            if w.shots.len() >= MAX_SHOTS { break }
+            let off = (j.to_f32() - (n - 1).to_f32() * 0.5) * 0.1 + w.rng.s() * 0.025
+            let b = a + off
+            let sx = b.sin()
+            let sz = b.cos()
+            w.shots.push(Shot {
+                x: w.px + sx * 0.7, z: w.pz + sz * 0.7, vx: sx * 46.0, vz: sz * 46.0
+                life: 0.44, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
+            })
         }
+        w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 2.6, 0.22, 1.0, 0.9, 0.75, 0.07)
+        w.cue(0, w.px, 0.3, w.rng.span(0.94, 1.08))
     }
     let wide = 0.26 * w.area()
     let i: u64 = 0
@@ -131,10 +147,15 @@ fn World.halo(mut w: World, dt: f32) {
     let lv = w.arms[HALO].to_u64()
     w.spin += H_SPIN[lv] * w.haste() * dt
     if w.spin > 1000.0 { w.spin -= TAU * 100.0 }
+    // The ring leans out over whatever you point at, and thins behind you.
+    let out: f32 = if w.fire { 1.7 * w.area() } else { 0.0 }
+    let k = ease(7.0, dt)
+    w.lx += (w.face.sin() * out - w.lx) * k
+    w.lz += (w.face.cos() * out - w.lz) * k
     for j in 0..H_COUNT[lv] {
         let (a, r, way) = w.blade(j)
-        let x = w.px + a.sin() * r
-        let z = w.pz + a.cos() * r
+        let x = w.px + w.lx + a.sin() * r
+        let z = w.pz + w.lz + a.cos() * r
         w.gather(x, z, 0.75 * w.area())
         for q in 0..w.near.len() {
             let id = w.near[q].to_u64()
@@ -152,8 +173,9 @@ fn World.halo(mut w: World, dt: f32) {
 
 fn World.arcs(mut w: World, dt: f32) {
     let lv = w.arms[ARC].to_u64()
-    if lv > 0 && w.cools[ARC] <= 0.0 {
-        let i = w.closest(w.px, w.pz, 13.0 * w.area())
+    if lv > 0 && w.fire && w.cools[ARC] <= 0.0 {
+        // It waits for something to stand where you point.
+        let i = w.closest(13.0 * w.area(), 0.86)
         if i < 0 {
             w.cools[ARC] = 0.1
         } else {
@@ -161,7 +183,7 @@ fn World.arcs(mut w: World, dt: f32) {
             let forks: u32 = if lv >= 4 { 2 } else { 1 }
             for _f in 0..forks {
                 w.marks += 1
-                w.chains.push(Chain { x: w.px, z: w.pz, left: A_JUMPS[lv], wait: 0.0, dmg: A_DMG[lv], mark: w.marks, width: 1.0 })
+                w.chains.push(Chain { x: w.px, z: w.pz, ux: w.face.sin(), uz: w.face.cos(), left: A_JUMPS[lv], wait: 0.0, dmg: A_DMG[lv], mark: w.marks, width: 1.0 })
             }
             w.cue(4, w.px, 0.8, w.rng.span(0.92, 1.1))
         }
@@ -182,7 +204,10 @@ fn World.arcs(mut w: World, dt: f32) {
                 if e.mark == c.mark { continue }
                 // Prefer a decent leap over the next one along, so arcs travel.
                 let d = hyp(e.x - c.x, e.z - c.z)
-                let s = (d - 3.4).abs() + w.rng.f() * 1.6
+                let ahead = ((e.x - c.x) * c.ux + (e.z - c.z) * c.uz) / d.max(0.1)
+                // The first leaps go the way it was thrown; after that it wanders.
+                if c.x == w.px && c.z == w.pz && ahead < 0.8 { continue }
+                let s = (d - 3.4).abs() + w.rng.f() * 1.6 + (1.0 - ahead) * 1.5
                 if s < score {
                     score = s
                     best = id.to_i32()
@@ -220,39 +245,19 @@ fn World.arcs(mut w: World, dt: f32) {
     }
 }
 
-/// The thickest part of the crowd within reach.
-fn World.densest(mut w: World, far: f32) -> (bool, f32, f32) {
-    let n = w.en.len().to_u32()
-    let best: f32 = 0.0
-    let bx: f32 = 0.0
-    let bz: f32 = 0.0
-    if n > 0 {
-        for _k in 0..26 {
-            let e = w.en[w.rng.pick(n).to_u64()]
-            let d = hyp(e.x - w.px, e.z - w.pz)
-            if e.dying > 0.0 || d > far { continue }
-            w.gather(e.x, e.z, 4.0)
-            let s = w.near.len().to_f32() * (1.3 - 0.6 * d / far)
-            if s > best {
-                best = s
-                bx = e.x
-                bz = e.z
-            }
-        }
-    }
-    (best > 0.0, bx, bz)
-}
-
 fn World.blasts(mut w: World, dt: f32) {
     let lv = w.arms[NOVA].to_u64()
-    if lv > 0 && w.cools[NOVA] <= 0.0 {
+    if lv > 0 && w.fire && w.cools[NOVA] <= 0.0 {
         let count: u32 = if lv >= 4 { 3 } else if lv >= 3 { 2 } else { 1 }
-        w.cools[NOVA] = 0.2
+        w.cools[NOVA] = V_WAIT[lv]
+        let (ux, uz) = (w.face.sin(), w.face.cos())
         for j in 0..count {
-            let (ok, x, z) = w.densest(17.0)
-            if !ok { break }
-            w.cools[NOVA] = V_WAIT[lv]
-            w.throw_nova(x, z, V_R[lv] * w.area() * if j > 0 { 0.8 } else { 1.0 }, V_DMG[lv], 0.0 - j.to_f32() * 0.35)
+            // The first lands on the mark, the others to either side of it.
+            let side: f32 = if j == 0 { 0.0 } else if j == 1 { 1.0 } else { -1.0 }
+            let r = V_R[lv] * w.area() * if j > 0 { 0.8 } else { 1.0 }
+            let x = w.px + ux * w.far + uz * side * r * 1.25
+            let z = w.pz + uz * w.far - ux * side * r * 1.25
+            w.throw_nova(x, z, r, V_DMG[lv], 0.0 - j.to_f32() * 0.35)
         }
     }
     let i: u64 = 0

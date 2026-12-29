@@ -1,7 +1,7 @@
 // The host half of src/web.blood: loads the module and gives its exports plain names.
 const FIELDS = `phase t hp top level xp need kills offer0 offer1 offer2 needle halo arc nova
 speed reach area power haste vigor volatile d0 d1 d2 d3 alive frags boss bossStage hurt heat scale
-fallen px pz dist won touch spit slam`.split(/\s+/);
+fallen px pz dist won touch spit slam face far fire`.split(/\s+/);
 const SET = { zoom: 1, gentle: 2, bot: 3, crush: 4, budget: 5, clock: 6, arm: 7, energy: 8, gift: 9, lab: 10 };
 const PHASE = { title: 0, play: 1, level: 2, dead: 3, won: 4 };
 const MAX_BODIES = 2200, MAX_BITS = 24000;
@@ -20,6 +20,7 @@ class Core {
   begin(seed) { this.e.vt_begin(this.h, seed); }
   title(seed) { this.e.vt_title(this.h, seed); }
   frame(dt, x, z) { this.e.vt_frame(this.h, dt, x, z); }
+  aim(x, z, far, fire) { this.e.vt_aim(this.h, x, z, far, fire ? 1 : 0); }
   take(slot) { return this.e.vt_take(this.h, slot); }
   set(what, v) { this.e.vt_set(this.h, SET[what], +v); }
   state() {

@@ -6,10 +6,10 @@ const show = (el, on) => { el.hidden = !on; };
 const icon = (d) => `<svg viewBox="0 0 32 32" aria-hidden="true">${d}</svg>`;
 // Numbers here describe the tables in src/arsenal.blood and src/world.blood.
 const CARDS = [
-  { name: 'Needles', art: '<path d="M2 23 21 2l2 2ZM5 29 28 7l2 2ZM16 28 30 17l1 2Z"/>', arm: 1, text: ['A stream of glass at the nearest body.', 'Throws two needles at a time.', 'Three needles, thrown faster. Each goes through a second body.', 'A storm of four needles. Each goes through two more bodies.'] },
-  { name: 'Halo', art: '<path d="M4 17A12.5 12.5 0 0 1 24 6 13 13 0 0 0 9 9 12 12 0 0 0 4 17ZM28 15A12.5 12.5 0 0 1 8 26a13 13 0 0 0 15-3 12 12 0 0 0 5-8Z"/><circle cx="16" cy="16" r="2.2"/>', arm: 1, text: ['Two crescents circle you and cut.', 'A third crescent circles you, and all cut deeper.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
-  { name: 'Arc', art: '<path d="M2 6 15 11l-3 5 12-1-4 6 11 7-15-5 3-5-12 1 4-6Z"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'The arc leaps through thirteen bodies.', 'The arc strikes more often and leaps through twenty bodies.', 'Two arcs at once, twenty-eight leaps each.'] },
-  { name: 'Collapse', art: '<circle cx="16" cy="16" r="5"/><path d="M14.5 1h3L16 9ZM14.5 31h3L16 23ZM1 14.5v3L9 16ZM31 14.5v3L23 16ZM4.3 6.4l2.1-2.1L11 11ZM27.7 6.4l-2.1-2.1L21 11ZM4.3 25.6l2.1 2.1L11 21ZM27.7 25.6l-2.1 2.1L21 21Z"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'The collapse is wider and hits harder.', 'Opens two collapses at a time.', 'Opens three collapses at a time, wider still.'] },
+  { name: 'Needles', art: '<path d="M2 23 21 2l2 2ZM5 29 28 7l2 2ZM16 28 30 17l1 2Z"/>', arm: 1, text: ['A stream of glass where you point.', 'Throws two needles at a time.', 'Three needles, thrown faster. Each goes through a second body.', 'A storm of four needles. Each goes through two more bodies.'] },
+  { name: 'Halo', art: '<path d="M4 17A12.5 12.5 0 0 1 24 6 13 13 0 0 0 9 9 12 12 0 0 0 4 17ZM28 15A12.5 12.5 0 0 1 8 26a13 13 0 0 0 15-3 12 12 0 0 0 5-8Z"/><circle cx="16" cy="16" r="2.2"/>', arm: 1, text: ['Two crescents circle you and lean toward your aim.', 'A third crescent circles you, and all cut deeper.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
+  { name: 'Arc', art: '<path d="M2 6 15 11l-3 5 12-1-4 6 11 7-15-5 3-5-12 1 4-6Z"/>', arm: 1, text: ['A live arc strikes where you point and leaps through seven bodies.', 'The arc leaps through thirteen bodies.', 'The arc strikes more often and leaps through twenty bodies.', 'Two arcs at once, twenty-eight leaps each.'] },
+  { name: 'Collapse', art: '<circle cx="16" cy="16" r="5"/><path d="M14.5 1h3L16 9ZM14.5 31h3L16 23ZM1 14.5v3L9 16ZM31 14.5v3L23 16ZM4.3 6.4l2.1-2.1L11 11ZM27.7 6.4l-2.1-2.1L21 11ZM4.3 25.6l2.1 2.1L11 21ZM27.7 25.6l-2.1 2.1L21 21Z"/>', arm: 1, text: ['Lands on your aim, drags the crowd into one point, then lets go.', 'The collapse is wider and hits harder.', 'Opens two collapses at a time.', 'Opens three collapses side by side, wider still.'] },
   { name: 'Quickness', art: '<path d="M3 5 15 16 3 27l5-11ZM15 5l13 11-13 11 5-11Z"/>', text: 'Move 12% faster.' },
   { name: 'Reach', art: '<path d="M16 9l5 7-5 7-5-7ZM16 1l2 3-2 3-2-3ZM16 25l2 3-2 3-2-3ZM4 13l2 3-2 3-2-3ZM28 13l2 3-2 3-2-3Z"/>', text: 'Draw energy from 40% further away.' },
   { name: 'Breadth', art: '<circle cx="16" cy="16" r="3.5"/><path d="M16 7.5a8.5 8.5 0 0 1 0 17 9.5 9.5 0 0 0 0-17ZM16 7.5a8.5 8.5 0 0 0 0 17 9.5 9.5 0 0 1 0-17ZM17 1.5a14.5 14.5 0 0 1 0 29 17 17 0 0 0 0-29ZM15 1.5a14.5 14.5 0 0 0 0 29 17 17 0 0 1 0-29Z"/>', text: 'Blades, arcs and blasts cover 12% more ground.' },
@@ -36,7 +36,7 @@ async function start() {
   const sound = new Sound(core);
   if (!Q.has('mute')) await sound.prepare((k) => { bar.style.transform = `scaleX(${0.3 + k * 0.7})`; });
 
-  const opt = { sound: store.get('sound', true), gentle: store.get('gentle', matchMedia('(prefers-reduced-motion:reduce)').matches), zoom: store.get('zoom', 1) };
+  const opt = { sound: store.get('sound', true), gentle: store.get('gentle', matchMedia('(prefers-reduced-motion:reduce)').matches), zoom: store.get('zoom', matchMedia('(pointer:coarse)').matches ? 0.8 : 1) };
   let paused = false, phase = -1, picked = 0, pickedAt = 0, endedAt = 0, shownKit = '';
   const apply = () => {
     sound.on = opt.sound; core.set('gentle', opt.gentle); core.set('zoom', opt.zoom);
@@ -52,10 +52,12 @@ async function start() {
   }));
 
   // ---- moving between screens
-  const begin = () => { sound.wake(); paused = false; keys.clear(); core.begin(+(Q.get('seed') ?? 0) || (Math.random() * 4e9) >>> 0); gpu.wipe = true; setup(); refresh(); };
+  const begin = () => { sound.wake(); paused = false; keys.clear(); fingers.clear(); core.begin(+(Q.get('seed') ?? 0) || (Math.random() * 4e9) >>> 0); gpu.wipe = true; setup(); refresh(); };
   const title = () => { paused = false; core.title((Math.random() * 4e9) >>> 0); core.set('clock', 130); for (const a of [2, 12, 22, 32]) core.set('arm', a); gpu.wipe = true; refresh(); };
-  const pause = (on) => { if (core.s.phase !== PHASE.play && on) return; paused = on; keys.clear(); show($('#pause'), on); document.body.classList.toggle('playing', !on); if (on) $('#resume').focus(); else document.activeElement?.blur(); };
-  const choose = (i) => { if (core.s.phase !== PHASE.level || performance.now() - pickedAt < 220) return; core.take(i); sound.play(17); keys.pressed = false; phase = -1; refresh(); };
+  const pause = (on) => { if (core.s.phase !== PHASE.play && on) return; paused = on; keys.clear(); fingers.clear(); show($('#pause'), on); document.body.classList.toggle('playing', !on); if (on) $('#resume').focus(); else document.activeElement?.blur(); };
+  // Thumbs are already down when a level comes, so they get longer before a tap counts.
+  const settle = () => performance.now() - pickedAt < (touch ? 450 : 220);
+  const choose = (i) => { if (core.s.phase !== PHASE.level || settle()) return; core.take(i); sound.play(17); keys.pressed = false; phase = -1; refresh(); };
   const select = (i, quiet) => { picked = (i + 3) % 3; document.querySelectorAll('.card').forEach((c, j) => c.classList.toggle('sel', j === picked)); if (!quiet) sound.play(16); };
   const setup = () => { for (const k of ['arm', 'gift']) for (const v of Q.getAll(k)) core.set(k, v); if (Q.has('clock')) core.set('clock', Q.get('clock')); if (Q.has('bot')) core.set('bot', 1); if (Q.has('crush')) core.set('crush', Q.get('crush')); if (Q.has('lab')) core.set('lab', Q.get('lab')); };
 
@@ -69,7 +71,7 @@ async function start() {
     pickedAt = performance.now(); select(1, true);
   }
   $('#cards').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (c) choose(+c.dataset.i); });
-  $('#cards').addEventListener('pointermove', (e) => { const c = e.target.closest('.card'); if (c && +c.dataset.i !== picked && performance.now() - pickedAt > 220) select(+c.dataset.i); });
+  $('#cards').addEventListener('pointermove', (e) => { const c = e.target.closest('.card'); if (c && e.pointerType !== 'touch' && +c.dataset.i !== picked && !settle()) select(+c.dataset.i); });
 
   function finish(s) {
     const won = s.phase === PHASE.won, hurt = [s.d0, s.d1, s.d2, s.d3], top = Math.max(1, ...hurt);
@@ -127,7 +129,59 @@ async function start() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => { keys.clear(); if (!Q.has('bot')) pause(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !Q.has('bot')) pause(true); });
-  addEventListener('pointerdown', () => sound.wake());
+  // iOS only lets sound start as a finger lifts.
+  for (const k of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(k, () => sound.wake());
+
+  // ---- pointing. A mouse aims at the spot under it. On a phone a finger lands anywhere and its drag, in
+  // any direction, steers and aims at once. A second finger, if you want one, takes over the aim.
+  let touch = false;
+  const hands = (on) => { touch = on; document.body.classList.toggle('touch', on); };
+  hands(matchMedia('(pointer:coarse)').matches);
+  const mouse = { on: false, x: 0, y: 0 };
+  const TURN = 7, GO = 16, FULL = 46, SPAN = 60; // Drag in page pixels: starts to aim, starts to walk, runs flat out, longest.
+  const fingers = new Map();
+  const drag = (f, x, y) => {
+    let dx = x - f.ox, dy = y - f.oy; const l = Math.hypot(dx, dy);
+    // The start follows a finger that wanders off, so turning round is always one short stroke.
+    if (l > SPAN) { f.ox += dx * (1 - SPAN / l); f.oy += dy * (1 - SPAN / l); dx *= SPAN / l; dy *= SPAN / l; }
+    f.l = Math.min(l, SPAN); if (f.l > TURN) { f.x = dx / f.l; f.y = dy / f.l; f.on = true; }
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') { hands(false); return; }
+    e.preventDefault(); if (!touch) hands(true);
+    if (phase !== PHASE.play || paused) return;
+    if (fingers.size < 2) fingers.set(e.pointerId, { ox: e.clientX, oy: e.clientY, x: 0, y: 0, l: 0, on: false });
+  });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse') { if (touch) hands(false); mouse.on = true; mouse.x = e.clientX; mouse.y = e.clientY; return; }
+    const f = fingers.get(e.pointerId); if (f) drag(f, e.clientX, e.clientY);
+  });
+  const lift = (e) => { fingers.delete(e.pointerId); };
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+  // Stops the page scrolling, zooming or selecting under a thumb.
+  for (const k of ['touchstart', 'touchmove']) canvas.addEventListener(k, (e) => e.preventDefault(), { passive: false });
+  for (const k of ['gesturestart', 'dblclick', 'selectstart']) document.addEventListener(k, (e) => e.preventDefault());
+  $('#hold').addEventListener('click', () => pause(true));
+
+  // Gives the module this frame's direction, distance and whether to fire.
+  function point(mx, mz) {
+    const s = core.s;
+    if (touch) {
+      const [lead, other] = fingers.values(), f = other?.on ? other : lead;
+      // Lift the finger and you stand still, weapons quiet.
+      if (f?.on) core.aim(f.x, f.y, 5 + 6 * Math.min(1, f.l / SPAN), true); else core.aim(mx, mz, 8, false);
+      return;
+    }
+    const e = gpu.eye;
+    if (!mouse.on || !e) { core.aim(mx, mz, 8, true); return; }
+    // From the eye through the pointer to the height the glass flies at.
+    const u = (mouse.x / innerWidth * 2 - 1) * 0.3346 * innerWidth / innerHeight, v = (1 - mouse.y / innerHeight * 2) * 0.3346;
+    const [ex, ey, ez, , rx, ry, rz, , ux, uy, uz] = e;
+    const bx = ry * uz - rz * uy, by = rz * ux - rx * uz, bz = rx * uy - ry * ux;
+    const dx = rx * u + ux * v - bx, dy = ry * u + uy * v - by, dz = rz * u + uz * v - bz;
+    const k = (0.75 - ey) / Math.min(dy, -0.01), x = ex + dx * k - s.px, z = ez + dz * k - s.pz;
+    core.aim(x, z, Math.hypot(x, z), true);
+  }
   const zoom = (d) => { opt.zoom = Math.min(1.5, Math.max(0.62, opt.zoom + d)); core.set('zoom', opt.zoom); store.set('zoom', opt.zoom); };
   addEventListener('wheel', (e) => { e.preventDefault(); if (phase === PHASE.play) zoom(Math.max(-0.12, Math.min(0.12, e.deltaY * 0.0016))); }, { passive: false });
   addEventListener('contextmenu', (e) => e.preventDefault());
@@ -146,7 +200,13 @@ async function start() {
   function step(dt) {
     fit();
     const t0 = performance.now(), run = paused ? 0 : dt;
-    if (!paused) core.frame(run, on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp'));
+    if (!paused) {
+      const [lead] = fingers.values(), go = lead?.on ? Math.min(1, Math.max(0, (lead.l - GO) / (FULL - GO))) : 0;
+      const mx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + (go && lead.x * go), mz = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') + (go && lead.y * go);
+      look.aims = phase !== PHASE.title;
+      if (phase === PHASE.play && !Q.has('bot')) point(mx, mz);
+      core.frame(run, mx, mz);
+    }
     refresh();
     const s = core.s;
     if (Q.has('bot') && phase === PHASE.level) { core.take((Math.random() * 3) | 0); phase = -1; }
@@ -155,7 +215,8 @@ async function start() {
       // A fresh run moves the figure at once; that is not speed.
       const gx = (s.px - px) / run, gz = (s.pz - pz) / run, fit = Math.min(1, 13 / Math.max(13, Math.hypot(gx, gz)));
       look.vx += (gx * fit - look.vx) * k; look.vz += (gz * fit - look.vz) * k;
-      if (Math.hypot(look.vx, look.vz) > 0.6) look.face = Math.atan2(look.vx, look.vz);
+      let turn = s.face - look.face; turn -= Math.round(turn / Math.PI / 2) * Math.PI * 2;
+      look.face += turn * (1 - Math.exp(-30 * run));
       sound.cues(core.cues());
     }
     px = s.px; pz = s.pz;

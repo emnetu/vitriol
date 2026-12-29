@@ -176,6 +176,8 @@ class Gpu {
     const u = this.frame; u.set(core.view(this.w / this.h).subarray(0, 72));
     u[72] = this.w; u[73] = this.h; u[74] = this.detail ?? 1;
     this.daylight(u, core.s.t);
+    u[83] = look.face; u[87] = look.aims ? 1 : 0; // Where you point, and whether to show it.
+    this.eye = u.slice(16, 27);
     q.writeBuffer(this.uni, 0, u);
     const bodies = core.bodies(), bits = core.bits(), stamps = core.stamps();
     if (bodies.n) q.writeBuffer(this.bodyB, 0, bodies.data);

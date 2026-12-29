@@ -415,16 +415,19 @@ struct Solid { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1)
 fn figure_at(pos: vec3f, part: f32, vel: vec2f, f: vec2f) -> vec3f {
   let t = F.eye.w; let go = min(length(vel) / 7.0, 1.3);
   let r = vec2f(f.y, -f.x);
+  // You face where you aim and run where you like, so the coat streams from the running, not the facing.
+  let run = vec2f(dot(vel, r), dot(vel, f)) / 7.0;
   var q = pos; let ph = t * 11.0;
   let low = sat(1.0 - pos.y / 1.2) * step(part, 0.5);
   if (part > 3.5) { return vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z); }
   // The coat streams and snaps; its train is always a beat late.
   let l = low * low; let back = sat(-pos.z * 2.5);
-  q.z -= l * (0.3 + 0.75 * back) * go + l * 0.04 * sin(t * 2.1);
+  q.z -= l * (0.3 + 0.75 * back) * run.y + l * 0.04 * sin(t * 2.1);
+  q.x -= l * (0.3 + 0.75 * back) * run.x;
   q.x += l * (0.05 + 0.12 * back) * sin(t * 6.0 + pos.z * 6.0) * (0.3 + go);
   q.y += l * back * (0.3 * go + 0.07 * sin(t * 9.0 + pos.x * 7.0) * go);
   q.x *= 1.0 + 0.12 * l * go;
-  q.z += go * 0.16 * pos.y * pos.y * 0.5;
+  q.x += run.x * 0.08 * pos.y * pos.y; q.z += run.y * 0.08 * pos.y * pos.y;
   q.y += 0.03 * abs(sin(ph)) * go + 0.012 * sin(t * 2.0) * pos.y;
   return vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z);
 }
@@ -714,12 +717,17 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 }
 
 // At your feet: how much of you is left. Shown in full only when it matters.
+// A notch on the ring shows where you point.
 @vertex fn mark(@builtin(vertex_index) i: u32) -> Ray {
-  let q = corner(i) * 1.35;
+  let q = corner(i) * 1.6;
   return Ray(F.vp * vec4f(F.player.x + q.x, 0.04, F.player.y + q.y, 1.0), q, vec4f(F.misc.w));
 }
 @fragment fn mark_paint(v: Ray) -> @location(0) vec4f {
   let d = length(v.uv); let px = fwidth(d);
+  let dir = vec2f(sin(F.sunc.w), cos(F.sunc.w)); let u = dot(v.uv, dir); let s = abs(dot(v.uv, vec2f(-dir.y, dir.x)));
+  let tip = s - (1.5 - u) * 0.62;
+  let notch = (1.0 - smoothstep(-px, px, tip)) * smoothstep(1.08 - px, 1.08 + px, u) * F.sky.w;
+  let lip = (1.0 - smoothstep(0.07 - px, 0.07 + px, tip)) * smoothstep(1.02 - px, 1.02 + px, u) * F.sky.w;
   let ring = 1.0 - smoothstep(0.02, 0.02 + px * 1.5, abs(d - 0.92));
   let edge = 1.0 - smoothstep(0.055, 0.055 + px * 1.5, abs(d - 0.92));
   let a = atan2(v.uv.x, -v.uv.y) / TAU + 0.5;
@@ -727,5 +735,7 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let low = smoothstep(0.5, 0.75, F.player.w);
   let c = mix(vec3f(1.5, 1.45, 1.35), vec3f(1.9, 0.1, 0.06), low) * have + vec3f(0.02) * (1.0 - have);
   let shown = mix(0.55, 1.0, sat(F.player.w * 4.0));
-  return vec4f(c * ring, max(ring, edge * 0.7)) * v.k.x * shown;
+  let base = vec4f(c * ring, max(ring, edge * 0.7)) * shown;
+  let point_ = vec4f(vec3f(1.7, 1.65, 1.55) * notch, max(notch, lip * 0.7));
+  return max(base, point_) * v.k.x;
 }

@@ -30,15 +30,18 @@ pub fn need_for(level: u32) -> f32 {
     2.0 + l * 6.0 + l * l + l * l * l * 0.14
 }
 
+/// Narrow windows look from further off, so the sides stay in view.
+pub fn stand_back(aspect: f32) -> f32 { if aspect < 1.5 { 1.5 / aspect.max(0.7) } else { 1.0 } }
+
 /// A place just out of sight, on any side.
 pub fn World.doorway(mut w: World) -> (f32, f32) {
     let a = w.rng.f() * TAU
     w.at_rim(a, w.rng.span(0.0, 5.0))
 }
 fn World.at_rim(w: World, a: f32, more: f32) -> (f32, f32) {
-    // The view is wider than it is deep.
-    let d = w.cam.dist * w.cam.zoom
-    (w.px + a.cos() * (d * 0.68 + 3.0 + more), w.pz + a.sin() * (d * 0.56 + 3.0 + more))
+    // Just past the edge of the view, whatever shape the window is.
+    let d = w.cam.dist * w.cam.zoom * stand_back(w.aspect)
+    (w.px + a.cos() * (d * 0.425 * w.aspect + 3.0 + more), w.pz + a.sin() * (d * 0.56 + 3.0 + more))
 }
 
 pub fn World.direct(mut w: World, dt: f32) {

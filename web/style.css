@@ -4,9 +4,9 @@
 :root{--stone:#c9c7c2;--pale:#e9e7e1;--oil:#100e0e;--soft:#4d4946;--rule:rgba(16,14,14,.28);--red:#a3140f;--teal:#5fc7b0}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
-html,body{height:100%;background:var(--stone);color:var(--oil);overflow:hidden;font:400 16px/1.5 Instrument,system-ui,sans-serif;font-stretch:88%;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+html,body{height:100%;touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;background:var(--stone);color:var(--oil);overflow:hidden;font:400 16px/1.5 Instrument,system-ui,sans-serif;font-stretch:88%;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-body.playing,body.playing canvas{cursor:none}
+body.playing,body.playing canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cg stroke='%23100e0e' stroke-width='4.5'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 1v8M16 23v8M1 16h8M23 16h8'/%3E%3C/g%3E%3Cg stroke='%23f6f3ec' stroke-width='2'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cpath d='M16 2v7M16 23v7M2 16h7M23 16h7'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='1.6' fill='%23f6f3ec'/%3E%3C/svg%3E") 16 16,crosshair}
 body.title canvas{transform:translateX(17vw)}
 body.title #title{background:linear-gradient(90deg,var(--stone) 0,var(--stone) 17vw,rgba(201,199,194,.9) 28%,rgba(201,199,194,.5) 46%,transparent 62%)}
 h1,h2{font-family:Bodoni,Didot,serif;font-style:italic;font-weight:500;letter-spacing:-.025em;line-height:.95}
@@ -89,6 +89,48 @@ td b{display:block;height:7px;background:var(--oil);transform-origin:left}
 #load b{width:230px;height:3px;background:var(--rule);margin-top:34px}#load i{display:block;height:100%;background:var(--oil);transform-origin:left;transform:scaleX(0)}
 #load p{margin-top:18px;max-width:48ch;min-height:3em;font-size:18px}
 #meter{position:fixed;right:18px;bottom:16px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#f6f3ec;white-space:pre;text-align:right;text-shadow:0 0 3px #000,0 1px 4px #000;pointer-events:none}
-@media (max-width:760px){.sheet{background:rgba(201,199,194,.9)}#cards{gap:8px;padding:0 10px}.card{padding:16px 12px;min-height:270px}.card svg{width:56px;height:56px;margin-bottom:14px}.card strong{font-size:23px}.card p{font-size:14px}#kit>div:first-child{display:none}}
-@media (max-height:640px){.card{min-height:250px}.card svg{width:56px;height:56px;margin-bottom:14px}dl{margin:18px 0 10px}#title h1{font-size:110px}.sheet h2{font-size:64px}#end table{margin:12px 0 14px}}
+/* On a phone the whole screen is the control, so nothing is drawn for it. */
+#hold,.hand,body.touch .desk,body.touch kbd,body.touch .card kbd{display:none}
+body.touch .hand{display:grid}
+body.touch.playing #hold{display:flex;gap:6px;justify-content:center;pointer-events:auto;position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 8px);width:48px;height:48px;padding:0;border:0;box-shadow:none}
+#hold i{width:6px;height:20px;background:#f6f3ec;box-shadow:0 0 4px rgba(0,0,0,.8)}
+body.touch #hud::before{background:linear-gradient(rgba(12,10,10,.62),transparent 150px)}
+body.touch #energy{padding-top:env(safe-area-inset-top);height:calc(env(safe-area-inset-top) + 6px)}
+body.touch #clock{top:calc(env(safe-area-inset-top) + 14px);font-size:32px}
+body.touch #health{top:calc(env(safe-area-inset-top) + 52px);bottom:auto;width:150px;gap:8px;margin-left:16px}
+body.touch #health span{font-size:14px}
+body.touch #boss{bottom:auto;top:calc(env(safe-area-inset-top) + 78px);width:min(420px,56vw);font-size:19px}
+body.touch #boss b{margin-top:4px;height:6px}
+body.touch #tally{top:calc(env(safe-area-inset-top) + 15px);right:calc(env(safe-area-inset-right) + 60px);font-size:13px}
+body.touch #kit{bottom:auto;top:calc(env(safe-area-inset-top) + 14px);left:calc(env(safe-area-inset-left) + 12px)}
+body.touch #kit>div{gap:7px;margin:0 0 6px}
+body.touch #kit .item,body.touch #kit .item.gift{width:22px}
+body.touch #kit svg{width:19px;height:19px;margin-bottom:3px}
+body.touch #kit .gift svg{width:15px;height:15px}
+body.touch #kit .pips{gap:2px}body.touch #kit .pips i{width:3px;height:3px}
+body.touch .sheet{padding:calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 28px)}
+body.touch .switches button{padding:.6rem 0}
+/* Upright */
+@media (max-aspect-ratio:1/1){
+.sheet,body.title #title{background:linear-gradient(transparent 18%,rgba(201,199,194,.72) 40%,rgba(201,199,194,.96) 58%,var(--stone))}
+#end.sheet{background:linear-gradient(transparent 4%,rgba(201,199,194,.8) 20%,rgba(201,199,194,.96) 38%,var(--stone))}
+body.title canvas{transform:translateY(-14vh)}
+#title h1,#load h1{font-size:min(31vw,200px)}
+.sheet h2{font-size:min(19vw,110px)}
+#title>p{margin:.5em 0 1.2em}dl{margin:26px 0 14px}
+body.touch #tally #kills{display:none}
+body.touch #tally{top:calc(env(safe-area-inset-top) + 24px)}
+#pick{gap:16px}#cards{flex-direction:column;gap:10px;width:100%;max-width:520px}
+.card,.card.gift{width:100%;min-height:0;display:grid;grid-template-columns:64px 1fr auto;column-gap:18px;align-items:start;padding:18px 18px 18px 16px}
+.card svg{width:60px;height:60px;margin:0;grid-row:1/4}.card small{margin:0;grid-column:2}.card strong{font-size:29px;margin:0 0 6px;grid-column:2}.card p{margin:0;grid-column:2/4;font-size:16px}
+.card .pips{grid-column:3;grid-row:1;margin:4px 0 0;padding:0}.card.sel{transform:none}
+}
+/* A phone on its side */
+@media (max-height:480px){
+#title h1,#load h1{font-size:min(15vw,25vh)}body.touch .sheet{padding-top:14px;padding-bottom:16px}dl.hand{grid-template-columns:repeat(2,auto);gap:4px 26px}dl.hand div:nth-child(3){display:none}#end.sheet{background:linear-gradient(90deg,rgba(201,199,194,.97) 0,rgba(201,199,194,.93) 50%,transparent 82%)}#title>p{margin:.4em 0 .8em;font-size:17px}dl{margin:14px 0 6px}#start{padding:.6rem 1.2rem}
+.sheet h2{font-size:min(12vw,19vh)}#end table{margin:8px 0 10px;font-size:14px}td{padding:2px 0}#home{position:absolute;left:calc(env(safe-area-inset-left) + 290px);bottom:16px;max-width:150px}body.touch #hud:has(~ #pick:not([hidden])) :is(#clock,#health,#boss){display:none}
+.sheet p{font-size:16px}#pause .switches{margin-top:10px}
+#pick{gap:10px}#pick h2{font-size:34px}
+.card{width:min(240px,30vw);min-height:0;height:min(230px,68vh);padding:14px 16px}.card svg{width:46px;height:46px;margin-bottom:8px}.card strong{font-size:26px;margin-bottom:4px}.card p{font-size:15px;line-height:1.3;margin-bottom:8px}.card.sel{transform:none}
+}
 @media (prefers-reduced-motion:reduce){.sheet,#pick,.card{animation:none}.card{transition:none}}
