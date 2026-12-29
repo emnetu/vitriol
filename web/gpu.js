@@ -210,11 +210,11 @@ class Gpu {
 
     // Stains cool in a second and dry over a minute or so. Taking a little away in steps keeps it cheap.
     this.wait = (this.wait ?? 0) + dt;
-    const fade = this.wait > 0.15;
+    const fade = this.wait > 0.11;
     if (stamps.n || fade || this.wipe) {
       p = begin(this.stain, undefined, this.wipe ? 'clear' : 'load');
       if (fade && !this.wipe) {
-        q.writeBuffer(this.fadeU, 0, new Float32Array([(Math.floor(this.wait / 0.15) + 0.01) / 255, Math.max(this.wait * 0.11, 1.01 / 255), 0, 0]));
+        q.writeBuffer(this.fadeU, 0, new Float32Array([(Math.floor(this.wait / 0.11) + 0.01) / 255, Math.max(this.wait * 0.11, 1.01 / 255), 0, 0]));
         this.wait = 0;
         p.setPipeline(P.fade); p.setBindGroup(1, this.gFade); p.draw(3);
       }

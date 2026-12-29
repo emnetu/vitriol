@@ -148,7 +148,8 @@ fn pose(p: vec3f, k: f32, t: f32, b: Limb) -> vec3f {
 }
 struct Placed { p: vec3f, n: vec3f };
 fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec4f, whole: bool) -> Placed {
-  let t = F.eye.w; let r = a.z * select(1.0, 1.22, b.z > 4.5);
+  let t = F.eye.w; // No two heavies are the same size; the Vessel is larger than its footprint.
+  let r = a.z * select(select(1.0, mix(0.74, 1.1, h11(b.w * 3.3)), b.z > 0.5 && b.z < 1.5), 1.22, b.z > 4.5);
   let fwd = vec2f(sin(a.w), cos(a.w)); let right = vec2f(fwd.y, -fwd.x);
   let lb = Limb(min(length(b.xy), 16.0), c.y, 1.0 - d.w, b.w, part);
   var q = pose(pos, b.z, t, lb);
@@ -201,11 +202,11 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   var open = mix(1.0 - 0.85 * near, 1.0, up);
   var m = OIL;
   if (glass) {
-    m = GLASS;
+    m = GLASS; m.f0 = mix(0.05, 0.17, h11(v.s.x * 7.1));
     if (v.s.y > 9.5) {
       // The Vessel's plates are flaked like worked flint.
       m.f0 = 0.04; m.base *= 0.5; let q = v.q * 5.0;
-      N = normalize(N + 0.14 * vec3f(sin(q.x * 2.0 + 2.0 * sin(q.y * 1.7)), 0.5 * sin(q.y * 3.1 + 2.0 * sin(q.z * 2.3)), sin(q.z * 2.2 + 2.0 * sin(q.x * 1.9))));
+      N = normalize(N + 0.035 * vec3f(sin(q.x * 2.0 + 2.0 * sin(q.y * 1.7)), 0.5 * sin(q.y * 3.1 + 2.0 * sin(q.z * 2.3)), sin(q.z * 2.2 + 2.0 * sin(q.x * 1.9))));
     }
   } else {
     open *= mix(0.25, 1.0, v.along);
@@ -228,7 +229,7 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   }
   if (v.s.z > 0.0 || (hurt > 0.3 && v.k.x > 0.5)) {
     let d = fault(v.q, v.s.x) * v.s.w;
-    let wide = 0.011 + 0.022 * v.s.z;
+    let wide = 0.017 + 0.02 * v.s.z;
     let line = smoothstep(wide * 1.6, wide * 0.4, d);
     c = mix(c, ember(0.7 + hurt * 0.3 + v.s.z * 0.85), line * max(sat((hurt - 0.3) * 1.6), step(0.001, v.s.z)));
     c += ember(v.s.z) * smoothstep(0.2, 0.0, d) * v.s.z * 0.3;
@@ -238,7 +239,7 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   let facing = sat(0.25 - dot(N.xz, v.hit) * 1.1);
   c += vec3f(1.0, 0.86, 0.7) * w * facing * (0.008 + 0.22 * pow(1.0 - sat(dot(N, V)), 4.0));
   // Bodies go dark at the root, and darker still round the figure in white, so it is never lost.
-  c *= mix(0.45, 1.0, smoothstep(0.0, 0.75, v.p.y)) * mix(0.3, 1.0, smoothstep(1.4, 4.6, length(v.p.xz - F.player.xy)));
+  c *= mix(0.32, 1.0, smoothstep(0.0, select(0.75, 1.5, v.k.x > 0.5 && v.k.x < 1.5), v.p.y)) * mix(0.3, 1.0, smoothstep(1.4, 4.6, length(v.p.xz - F.player.xy)));
   return vec4f(min(c, vec3f(9.0)), 1.0);
 }
 
@@ -332,7 +333,7 @@ fn stone_at(p: vec2f, px: f32) -> Stone {
   let N = normalize(vec3f(mix(s.n * 0.62, lip + swell + s.n * 0.06, wet), 1.0).xzy);
   let sun = sun_at(P, vec3f(0.0, 1.0, 0.0), h21(floor(v.at.xy)));
   let open = 1.0 - near.x * 0.85;
-  var m = Stuff(mix(s.base, s.base * vec3f(0.6, 0.47, 0.42), dried * 0.85), 0.035, mix(s.rough, 0.4, dried * 0.6));
+  var m = Stuff(mix(s.base, s.base * vec3f(0.62, 0.52, 0.49), dried * 0.8), 0.035, mix(s.rough, 0.4, dried * 0.6));
   { let w = Stuff(mix(vec3f(0.0085, 0.0072, 0.0075), vec3f(0.05, 0.0032, 0.003), smoothstep(0.08, 0.5, st.g + rag * 0.45) * (1.0 - pool) * (1.0 - sea)), 0.05, 0.03);
     m = Stuff(mix(m.base, w.base, wet), mix(m.f0, w.f0, wet), mix(m.rough, w.rough, wet)); }
   var c = lit(N, V, P, m, sun, open * (1.0 - 0.5 * s.hole * (1.0 - wet)));
@@ -383,7 +384,7 @@ fn chip_axis(s: f32) -> vec3f { return normalize(vec3f(h11(s) - 0.5, (h11(s + 3.
 fn chip_size(s: f32) -> vec3f { return vec3f(0.8 + h11(s + 1.0) * 0.5, 0.85 + h11(s + 2.0) * 0.4, 0.75 + h11(s + 4.0) * 0.55); }
 @vertex fn chip(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Bit {
   let s = b.y * 97.0; let k = chip_axis(s); let g = chip_size(s);
-  let p = a.xyz + axis_turn(pos * g, k, b.x) * a.w * mix(0.6, 1.0, b.w);
+  let p = a.xyz + axis_turn(pos * g, k, b.x) * a.w * mix(0.6, 1.0, b.w) * mix(0.35, 1.0, smoothstep(0.8, 2.6, length(a.xz - F.player.xy)));
   return Bit(F.vp * vec4f(p.x, max(p.y, 0.004), p.z, 1.0), p, axis_turn(nrm / g, k, b.x), vec3f(b.z, part.y, b.y), b.w);
 }
 @vertex fn chip_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
@@ -427,7 +428,7 @@ fn figure_at(pos: vec3f, part: f32, vel: vec2f, f: vec2f) -> vec3f {
   q.y += 0.03 * abs(sin(ph)) * go + 0.012 * sin(t * 2.0) * pos.y;
   return vec3f(r.x * q.x + f.x * q.z, q.y, r.y * q.x + f.y * q.z);
 }
-const TALL = 1.24;
+const TALL = 1.42;
 @vertex fn figure(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Solid {
   let f = vec2f(sin(b.w), cos(b.w)); let r = vec2f(f.y, -f.x);
   let p = figure_at(pos, part.x, b.xy, f) * TALL + vec3f(a.x, 0.0, a.z);
@@ -486,8 +487,8 @@ fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
   let grind = smoothstep(0.1 - px, 0.1 + px, edge);
   let M = normalize(N + vec3f(0.0, 0.5 * (1.0 - grind), 0.0));
   let H = normalize(V + F.sun.xyz);
-  var c = sky_in(reflect(-V, M), 0.35) * mix(vec3f(0.07, 0.068, 0.074), vec3f(0.34, 0.355, 0.38) * (0.7 + 1.6 * sat(edge * 2.0)), grind);
-  c += F.sunc.rgb * pow(sat(dot(M, H)), 40.0) * mix(0.1, 1.2, grind);
+  var c = sky_in(reflect(-V, M), 0.35) * mix(vec3f(0.05, 0.052, 0.058), vec3f(0.15, 0.162, 0.18) * (0.6 + 1.5 * sat(edge * 2.0)), grind);
+  c += F.sunc.rgb * pow(sat(dot(M, H)), 40.0) * mix(0.05, 0.4, grind);
   c = mix(c, vec3f(2.2, 2.12, 2.0), smoothstep(0.31 - px, 0.31 + px, edge));
   c += flash_at(v.p.xz) * 0.15 * grind;
   return vec4f(c, 1.0);
@@ -583,8 +584,8 @@ fn streak(p: vec3f, vel: vec3f, q: vec2f, long: f32, wide: f32) -> vec3f {
   return p + F.right.xyz * w.x + F.up.xyz * w.y;
 }
 @vertex fn spark(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
-  let q = corner(i);
-  let p = streak(a.xyz, b.xyz, q, a.w * 1.5 + length(b.xyz) * 0.009, a.w);
+  let q = corner(i); let near = smoothstep(1.2, 3.2, length(a.xz - F.player.xy));
+  let p = streak(a.xyz, b.xyz, q, (a.w * 1.5 + length(b.xyz) * 0.009) * near, a.w * near);
   return Ray(F.vp * vec4f(p, 1.0), q, vec4f(4.2, 1.0, 0.16, 1.0));
 }
 @fragment fn spark_paint(v: Ray) -> @location(0) vec4f {
@@ -684,7 +685,7 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 
 // ---------------------------------------------------------------- danger and you, over everything
 
-// Danger: a drop of molten glass, white at the heart, skinned in black, drawn out behind by its own speed.
+// Danger: a splinter of molten glass, cut in facets, white along the spine, skinned in black.
 @vertex fn orb(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
   let d = vec2f(dot(b.xyz, F.right.xyz), dot(b.xyz, F.up.xyz)); let u = d / max(length(d), 0.001);
@@ -694,20 +695,20 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   return Ray(F.vp * vec4f(p, 1.0), e, vec4f(a.x, u, 0.0));
 }
 @fragment fn orb_paint(v: Ray) -> @location(0) vec4f {
-  let e = v.uv; let t = F.eye.w; let px = fwidth(e.y);
-  let x = sat(-e.x / 2.75);
-  // Half the width of the drop at this point along it, with a slow wobble in the tail.
-  let y = e.y + 0.1 * x * sin(t * 17.0 + v.k.x * 3.0 + x * 5.0);
-  let wide = select(sqrt(max(1.0 - e.x * e.x / 0.5476, 0.0)), pow(1.0 - x, 1.5), e.x < 0.0) * 0.74;
-  let d = select(length(e) - 0.74, abs(y) - wide, e.x < 0.0);
+  let e = v.uv; let px = fwidth(e.y);
+  // A long kite: a short nose, a drawn-out tail.
+  let nose = e.x > 0.0; let len_ = select(2.62, 0.84, nose);
+  let u = 1.0 - abs(e.x) / len_;
+  let d = (abs(e.y) - 0.6 * u) * select(0.975, 0.81, nose);
   let body = 1.0 - smoothstep(-px, px, d);
-  let skin = 1.0 - smoothstep(0.2 * (1.0 - 0.7 * x) - px, 0.2 * (1.0 - 0.7 * x) + px, d);
-  let deep = sat(-d / 0.74);
-  let hot = exp(-(max(e.x, 0.0) * max(e.x, 0.0) * 7.0 + min(e.x + 0.1, 0.0) * min(e.x + 0.1, 0.0) * 1.3 + y * y * 17.0));
-  let s = v.k.yz * e.x + vec2f(-v.k.z, v.k.y) * y;
-  let glint = exp(-dot(s - vec2f(-0.22, 0.38), s - vec2f(-0.22, 0.38)) * 70.0);
-  var c = mix(vec3f(0.62, 0.002, 0.012), vec3f(2.4, 0.05, 0.04), smoothstep(0.0, 0.5, deep));
-  c += vec3f(3.4, 2.1, 1.2) * hot + vec3f(1.1, 0.9, 0.85) * glint;
+  let skin = 1.0 - smoothstep(0.17 - px, 0.17 + px, d);
+  // Four faces, each catching the light its own way, always from the same side of the screen.
+  let across = vec2f(-v.k.z, v.k.y) * sign(e.y) * 0.8 + v.k.yz * select(-0.25, 0.7, nose);
+  let face = 0.5 + 0.5 * dot(normalize(across), vec2f(-0.45, 0.9));
+  let spine = exp(-pow(abs(e.y) / max(0.2 * u + 0.03, 0.01), 2.0)) * smoothstep(0.0, 0.5, u);
+  let heart = exp(-(e.x * e.x * select(1.6, 5.0, nose) + e.y * e.y * 16.0));
+  var c = mix(vec3f(0.75, 0.004, 0.012), vec3f(3.0, 0.16, 0.06), face);
+  c += vec3f(2.6, 1.5, 0.8) * spine * 0.55 + vec3f(3.6, 2.6, 1.7) * heart;
   c = mix(vec3f(0.008, 0.003, 0.004), c, body);
   return vec4f(c * skin, skin) * F.misc.w;
 }

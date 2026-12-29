@@ -26,7 +26,7 @@ kbd{font:inherit;font-weight:400;opacity:.62;font-size:.88em}
 #energy.up i{background:#f6f3ec}
 #clock{position:absolute;top:16px;left:0;right:0;text-align:center;font:italic 500 40px/1 Bodoni,serif;letter-spacing:-.01em}
 #clock.near{color:#ff9b7d}
-#boss{position:absolute;top:68px;left:50%;width:min(600px,62vw);transform:translateX(-50%);text-align:center;font:italic 500 24px/1 Bodoni,serif}
+#boss{position:absolute;bottom:58px;left:50%;width:min(600px,62vw);transform:translateX(-50%);text-align:center;font:italic 500 24px/1 Bodoni,serif}
 #boss b{display:block;height:8px;margin-top:9px;background:rgba(12,10,10,.78)}
 #boss i{background:#e2482f}
 #tally{position:absolute;top:18px;right:22px;text-align:right;line-height:1.35;font-weight:600}

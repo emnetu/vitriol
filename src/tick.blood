@@ -203,13 +203,27 @@ fn World.lens(mut w: World, real: f32, _span: f32) {
         if dx * dx + dz * dz < 900.0 { close += e.r * e.r }
     }
     let want = 27.0 + 21.0 * sat(close / 620.0).sqrt()
-    if w.boss_n == 1 { want = want.max(43.0) }
+    // The Vessel is always at least partly the subject; when it arrives, wholly.
+    let ax: f32 = 0.0
+    let az: f32 = 0.0
+    if w.boss_n == 1 {
+        let come = w.boss_t < 3.0
+        want = want.max(if come { 52.0 } else { 45.0 })
+        for i in 0..w.en.len() {
+            let e = w.en[i]
+            if e.kind != BOSS { continue }
+            let k: f32 = if come { 0.5 } else { 0.3 }
+            ax = clampf((e.x - w.px) * k, -8.0, 8.0)
+            az = clampf((e.z - w.pz) * k, -8.5, 6.0)
+        }
+    }
     if w.phase == LEVEL { want *= 0.9 }
     if w.phase == DEAD { want *= 0.62 }
     w.cam.dist += (want - w.cam.dist) * ease(if w.phase == DEAD { 1.2 } else { 0.7 }, real)
     let lead: f32 = 0.22
-    w.cam.x += (w.px + w.pvx * lead - w.cam.x) * ease(5.0, real)
-    w.cam.z += (w.pz + w.pvz * lead - w.cam.z) * ease(5.0, real)
+    let hold: f32 = if w.boss_n == 1 { 2.6 } else { 5.0 }
+    w.cam.x += (w.px + ax + w.pvx * lead - w.cam.x) * ease(hold, real)
+    w.cam.z += (w.pz + az + w.pvz * lead - w.cam.z) * ease(hold, real)
     w.cam.punch_v += (0.0 - w.cam.punch * 90.0 - w.cam.punch_v * 13.0) * real
     w.cam.punch = clampf(w.cam.punch + w.cam.punch_v * real, -3.0, 5.0)
     w.cam.trauma = (w.cam.trauma - real * 1.5).max(0.0)

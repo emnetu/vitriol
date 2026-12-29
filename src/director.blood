@@ -18,7 +18,7 @@ pub fn quota(t: f32) -> f32 {
 
 /// Which kind comes next at time `t`, given a uniform `u`.
 pub fn pick_kind(t: f32, u: f32) -> u32 {
-    let hulk = 0.07 * sat((t - 100.0) / 200.0) + 0.02 * sat((t - 75.0) * 10.0)
+    let hulk = 0.045 * sat((t - 100.0) / 200.0) + 0.02 * sat((t - 75.0) * 10.0)
     let spit = 0.05 * sat((t - 50.0) / 240.0) + 0.02 * sat((t - 50.0) * 10.0)
     let cluster = 0.1 * sat((t - 150.0) / 200.0) + 0.03 * sat((t - 150.0) * 10.0)
     if u < hulk { HULK } else if u < hulk + spit { SPIT } else if u < hulk + spit + cluster { CLUSTER } else { DART }
