@@ -63,7 +63,7 @@ Add these to the address, for example `?play&bot&meter`:
 | `bot` | The game plays itself |
 | `meter` | Show the frame counter |
 | `clock=590` | Start at that second |
-| `arm=2` | Add a weapon step: the last digit is the level, the one before it the weapon |
+| `arm=24` | Set a weapon's level: here weapon 2 (Arc) at level 4. Weapons count from 0 |
 | `crush=2000` | Hold the crowd at 2,000 |
 | `fixed` | Turn automatic quality off |
 | `scale=.5`, `msaa=1` | Render smaller, or without smoothing |
@@ -71,6 +71,16 @@ Add these to the address, for example `?play&bot&meter`:
 
 The fonts are Bodoni Moda and Instrument Sans, both under the SIL Open Font License, included in
 `web/fonts`.
+
+## Speed
+
+Not measured on a real graphics chip yet. The targets are 60 frames a second with 2,000 enemies and
+20,000 fragments. To measure, open `?play&bot&crush=2000&arm=4&arm=14&arm=24&arm=34&meter`, and add
+`&fixed` to see it without automatic quality.
+
+What is known: the simulation alone, with 2,000 enemies and 20,000 fragments, takes a median of 1.05 ms
+a frame and 1.6 ms at the 99th percentile on a Linux server. A full run played by key presses in Chrome,
+with software graphics, peaked at 1,924 enemies.
 
 ## What was cut
 

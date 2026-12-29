@@ -136,7 +136,7 @@ async function start() {
 
   // ---- the loop
   const look = { vx: 0, vz: 0, face: 0 }, times = [];
-  let last = performance.now(), px = 0, pz = 0, share = 1, busy = 0, shown = 0, rung = 0;
+  let last = performance.now(), px = 0, pz = 0, share = 1, busy = 0, shown = 0, rung = 0, drawn = true, since = 0;
   const MOST = 3.3e6; // Pixels at full quality; a Retina screen has more than it needs.
   const fit = () => {
     const dpr = Math.min(devicePixelRatio, 2), full = innerWidth * innerHeight * dpr * dpr, k = dpr * Math.min(1, Math.sqrt(MOST / full)) * +(Q.get('scale') ?? 1) * share;
@@ -163,7 +163,7 @@ async function start() {
     if (phase !== PHASE.title) hud(s);
     if (phase >= PHASE.dead && $('#end').hidden && (phase === PHASE.won || s.fallen > 1.3)) finish(s);
     if (paused && phase !== PHASE.play) show($('#pause'), false);
-    gpu.draw(core, look, run, paused);
+    drawn = gpu.draw(core, look, run, paused);
     return performance.now() - t0;
   }
   apply(); title(); setup();
@@ -176,9 +176,13 @@ async function start() {
     if (gpu.lost) { fail('The graphics device stopped. Reload the page to carry on.'); return; }
     const ms = now - last; last = now;
     const cpu = step(Math.min(ms / 1000, 0.05));
+    // Only frames that reached the screen count, for the meter and for quality.
+    since += ms;
+    if (!drawn) { requestAnimationFrame(loop); return; }
+    const frame = since; since = 0;
     busy += (Math.max(cpu, gpu.gpuMs) - busy) * 0.1;
-    if (!paused && !document.hidden && !Q.has('fixed')) { const g = core.govern(ms, gpu.timing ? busy : 0); share = g[0]; gpu.detail = g[2]; rung = g[4]; }
-    times.push([ms, cpu, gpu.gpuMs, core.s.alive, core.s.frags]); if (times.length > 3600) times.shift();
+    if (!paused && !document.hidden && !Q.has('fixed')) { const g = core.govern(frame, gpu.timing ? busy : 0); share = g[0]; gpu.detail = g[2]; rung = g[4]; }
+    times.push([frame, cpu, gpu.gpuMs, core.s.alive, core.s.frags]); if (times.length > 3600) times.shift();
     if (!$('#meter').hidden && now - shown > 300) {
       shown = now; const f = times.slice(-90).map((t) => t[0]), m = f.reduce((a, b) => a + b, 0) / f.length;
       $('#meter').textContent = `${(1000 / m).toFixed(0)} fps, worst ${Math.max(...f).toFixed(1)} ms\ncpu ${cpu.toFixed(1)} ms, gpu ${gpu.gpuMs.toFixed(1)} ms\n${count(core.s.alive)} enemies, ${count(core.s.frags)} fragments\n${canvas.width} x ${canvas.height}, quality ${7 - rung} of 7${gpu.error ? '\n' + gpu.error : ''}`;

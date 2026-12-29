@@ -157,6 +157,10 @@ class Gpu {
   /** `look` is the smoothed pose of the figure: velocity and facing. */
   draw(core, look, dt) {
     const d = this.device, q = d.queue, P = this.p;
+    // Never let more than three frames queue up on a device that can't keep pace.
+    if (this.queued >= 3) return false;
+    this.queued = (this.queued ?? 0) + 1;
+    const done = () => { this.queued--; };
     if (this.canvas.width !== this.w || this.canvas.height !== this.h) this.resize(this.canvas.width, this.canvas.height);
     const u = core.view(this.w / this.h);
     u[72] = this.w; u[73] = this.h; u[74] = this.detail ?? 1; u[75] = 0;
@@ -243,6 +247,7 @@ class Gpu {
     const read = this.timing && !this.reading;
     if (read) { enc.resolveQuerySet(this.qs, 0, 2, this.qb, 0); enc.copyBufferToBuffer(this.qb, 0, this.qr, 0, 16); }
     q.submit([enc.finish()]);
+    q.onSubmittedWorkDone().then(done, done);
     if (read) {
       this.reading = true;
       this.qr.mapAsync(GPUMapMode.READ).then(() => {
@@ -251,6 +256,7 @@ class Gpu {
         this.qr.unmap(); this.reading = false;
       }, () => { this.reading = false; });
     }
+    return true;
   }
 
   // One buffer, grouped by kind, so each kind is one draw.
