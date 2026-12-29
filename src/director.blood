@@ -3,8 +3,8 @@ namespace vitriol
 
 /// Crowd size to hold, by half minute.
 const QUOTA: [f32; 21] = [
-    16.0, 52.0, 105.0, 155.0, 210.0, 265.0, 320.0, 375.0, 430.0, 485.0, 545.0
-    610.0, 690.0, 790.0, 920.0, 1090.0, 1300.0, 1540.0, 1780.0, 1980.0, 2000.0
+    16.0, 55.0, 110.0, 170.0, 240.0, 320.0, 400.0, 490.0, 590.0, 700.0, 810.0
+    920.0, 1040.0, 1170.0, 1300.0, 1440.0, 1580.0, 1730.0, 1870.0, 1980.0, 2000.0
 ]
 
 pub fn quota(t: f32) -> f32 {
@@ -27,7 +27,7 @@ pub fn pick_kind(t: f32, u: f32) -> u32 {
 /// Energy to go from `level` to the next.
 pub fn need_for(level: u32) -> f32 {
     let l = level.to_f32()
-    2.0 + l * 6.0 + l * l + l * l * l * 0.08
+    2.0 + l * 6.0 + l * l + l * l * l * 0.14
 }
 
 /// A place just out of sight, on any side.
@@ -69,6 +69,8 @@ pub fn World.direct(mut w: World, dt: f32) {
             w.add(kind, x, z, 0.3)
         }
         w.cue(13, w.px, 0.5, 1.0)
+        // As it closes, all the energy left lying about comes in, so nobody falls behind for good.
+        for i in 0..w.gems.len() { if w.gems[i].pull == 0.0 { w.gems[i].pull = 0.01 } }
     }
     if w.t >= RUN && w.boss_n == 0 { w.boss_comes() }
 }
@@ -266,14 +268,14 @@ pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32, by: u64) {
     w.tolls[by] += dmg
     w.hp -= dmg
     w.hurt = 1.0
-    w.safe = 0.5
+    w.safe = 0.65
     w.regen = 3.0
     w.jolt(0.32)
     w.cue(10, w.px, 0.8, w.rng.span(0.94, 1.06))
     w.pvx += dx * 5.0
     w.pvz += dz * 5.0
     // Every wound throws the nearest bodies back, so being caught is a cost and not a sentence.
-    w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 4.6, push: 20.0, dmg: 0.0 })
+    w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 5.2, push: 24.0, dmg: 0.0 })
     if w.hp <= 0.0 {
         w.hp = 0.0
         w.phase = DEAD

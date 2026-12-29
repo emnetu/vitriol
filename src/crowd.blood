@@ -4,11 +4,11 @@ namespace vitriol
 /// Health grows with the clock; the player grows faster.
 pub fn toughness(t: f32) -> f32 {
     let m = t / 60.0
-    1.0 + m * 0.35 + m * m * 0.06 + m * m * m * 0.0087
+    1.0 + m * 0.45 + m * m * 0.16 + m * m * m * 0.03
 }
 
 /// How much spit may be in the air at once, the boss's aside. There is always a way through.
-pub fn volley(t: f32) -> u64 { (3.0 + t / 45.0).to_u64() }
+pub fn volley(t: f32) -> u64 { (3.0 + t / 22.0).to_u64() }
 
 pub fn World.add(mut w: World, kind: u32, x: f32, z: f32, grow: f32) -> bool {
     if w.en.len() >= MAX_EN { return false }
