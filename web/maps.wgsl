@@ -53,16 +53,16 @@ struct Spot { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let s = v.k.z * 90.0; let big = smoothstep(0.835, 0.93, v.k.x);
   var q = v.uv; q.x += 0.14 * v.k.w;
   let d = length(q); let a = atan2(q.y, q.x);
-  let lobe = 0.5 + 0.5 * sin(a * 2.0 + s) * sin(a * 3.0 - s * 1.7) + 0.22 * sin(a * 7.0 + s * 2.3);
+  let lobe = 0.5 + 0.5 * sin(a * 2.0 + s) * sin(a * 3.0 - s * 1.7) + 0.22 * sin(a * 7.0 + s * 2.3) + 0.12 * sin(a * 13.0 - s * 3.1);
   // A body of fluid, then threads thrown out of it, each ending in the bead that pulled it.
   let ahead = mix(1.0, 0.4 + 0.6 * sat(0.5 + 0.5 * cos(a)), sat(v.k.w));
   let n = 9.0 + floor(v.k.z * 9.0); let u = (a / TAU + 0.5) * n; let i = floor(u);
   let r1 = h11(i * 3.7 + s); let r2 = h11(i * 5.9 + s + 2.0);
   let off = (fract(u) - 0.3 - 0.4 * r2) * TAU / n * d;
-  let far = (0.42 + 0.5 * r1 * r1) * ahead;
+  let far = (0.3 + 0.62 * r1 * r1 * r1) * ahead;
   let thread = 0.012 + 0.05 * sat(1.0 - d / far);
   let bead = 0.02 + 0.035 * r2;
-  let fling = max((1.0 - smoothstep(thread * 0.4, thread, abs(off))) * step(d, far) * step(0.25, r1), (1.0 - smoothstep(bead * 0.5, bead, length(vec2f(off, d - far)))) * step(0.1, r1));
+  let fling = max((1.0 - smoothstep(thread * 0.4, thread, abs(off))) * step(d, far) * step(0.42, r1), (1.0 - smoothstep(bead * 0.5, bead, length(vec2f(off, d - far)))) * step(0.3, r1));
   let reach = mix(0.5 + 0.2 * lobe, 0.3 + 0.2 * lobe, big) * ahead;
   let m = max(smoothstep(reach, reach * 0.45, d), fling * big * 0.9);
   return vec4f(v.k.x * m, v.k.y * m * 0.8, 0.0, 0.0);

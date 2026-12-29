@@ -121,10 +121,12 @@ const EXPOSURE = 0.5;
   c *= 1.0 - 0.36 * smoothstep(0.12, 0.95, edge);
   // Hurt drains the colour out for a blink and closes in from the edge.
   let wound = max(F.player.z * mix(1.0, 0.5, F.lit.w), smoothstep(0.65, 0.95, F.player.w) * 0.4) * F.misc.w;
-  c = mix(c, vec3f(lum(c)) * vec3f(1.0, 0.94, 0.9), wound * 0.6);
+  // Danger keeps its red even then: that is when it matters most.
+  let red = sat((c.r - max(c.g, c.b)) * 2.0 / max(c.r, 0.01) - 0.6);
+  c = mix(c, vec3f(lum(c)) * vec3f(1.0, 0.94, 0.9), wound * 0.55 * (1.0 - red));
   c = mix(c, vec3f(0.16, 0.004, 0.003), smoothstep(0.2, 0.95, edge) * wound * 0.75);
   let gone = 1.0 - F.misc.w;
-  c = mix(c, vec3f(lum(c)) * vec3f(0.7, 0.72, 0.76), gone * 0.85);
+  c = mix(c, vec3f(lum(c)) * vec3f(0.7, 0.72, 0.76), gone * 0.85 * (1.0 - red * 0.8));
   c = film(c * EXPOSURE);
   c = pow(c, vec3f(1.0 / 2.2));
   c += (h21(v.at.xy + fract(F.right.w) * 61.0) - 0.5) * 0.02;

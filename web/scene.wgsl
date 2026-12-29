@@ -327,13 +327,13 @@ fn stone_at(p: vec2f, px: f32) -> Stone {
   let N = normalize(vec3f(mix(s.n * 0.62, lip + swell + s.n * 0.06, wet), 1.0).xzy);
   let sun = sun_at(P, vec3f(0.0, 1.0, 0.0), h21(floor(v.at.xy)));
   let open = 1.0 - near.x * 0.85;
-  var m = Stuff(mix(s.base, s.base * vec3f(0.56, 0.43, 0.39), dried * 0.85), 0.035, mix(s.rough, 0.4, dried * 0.6));
+  var m = Stuff(mix(s.base, s.base * vec3f(0.6, 0.47, 0.42), dried * 0.85), 0.035, mix(s.rough, 0.4, dried * 0.6));
   if (wet > 0.5) { m = Stuff(mix(vec3f(0.0085, 0.0072, 0.0075), vec3f(0.05, 0.0032, 0.003), smoothstep(0.08, 0.5, st.g + rag * 0.45) * (1.0 - pool) * (1.0 - sea)), 0.05, 0.03); }
   var c = lit(N, V, P, m, sun, open * (1.0 - 0.5 * s.hole * (1.0 - wet)));
   // The tide hides the far side.
   let haze = smoothstep(ARENA + 2.0, ARENA + 60.0, r);
   c = mix(c, F.sky.rgb * 0.75, haze * 0.75);
-  c += ember(sat(st.g - 0.55) * 1.6);
+  c += ember(sat(st.g - 0.7) * 1.1) * 0.5;
   return vec4f(c, 1.0);
 }
 
@@ -562,9 +562,10 @@ struct Puff { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let day = F.sunc.rgb * wrap * 0.85 + F.sky.rgb * 0.8 + flash_at(v.p.xz) * 0.6;
   if (v.k.w < 0.5) { let al = d * 0.45; return vec4f(vec3f(0.25, 0.235, 0.212) * day * al, al); }
   if (v.k.w < 1.5) { let al = d * 0.6; return vec4f(vec3f(0.014, 0.011, 0.012) * day * al, al); }
-  let hot = sat(1.25 - age * 2.1) * (0.4 + 0.9 * f.r);
-  let al = d * 0.85;
-  return vec4f((ember(hot * 1.35) * 1.4 + vec3f(0.035, 0.03, 0.028) * day) * al, al * mix(1.0, 0.7, hot));
+  // Burning oil: soot outside, fire only where it is thick and still being torn.
+  let hot = sat(1.3 - age * 2.6) * smoothstep(0.3 + 0.35 * age, 0.95, f.r + 0.22 * n2.x * n2.y);
+  let al = d * 0.8;
+  return vec4f((ember(hot * 1.5) * 1.7 * hot + vec3f(0.045, 0.038, 0.035) * day) * al, al);
 }
 
 // ---------------------------------------------------------------- lines and light
@@ -697,7 +698,7 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   var c = mix(vec3f(0.01, 0.003, 0.004), vec3f(2.3, 0.03, 0.05) * ball + vec3f(2.6, 1.7, 1.2) * hot, body);
   let x = sat(-v.uv.x / 3.0);
   let tail = step(v.uv.x, 0.0) * (1.0 - smoothstep(0.5, 1.0, abs(v.uv.y) / max(0.85 - x * 0.95, 0.01))) * pow(1.0 - x, 2.0) * 0.6;
-  return vec4f(c * line + vec3f(0.28, 0.006, 0.01) * tail * (1.0 - line), max(line, tail));
+  return vec4f(c * line + vec3f(0.28, 0.006, 0.01) * tail * (1.0 - line), max(line, tail)) * F.misc.w;
 }
 
 // At your feet: how much of you is left. Shown in full only when it matters.

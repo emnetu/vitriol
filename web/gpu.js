@@ -295,7 +295,7 @@ class Gpu {
     const az = mix(-0.95, 0.75), el = mix(0.74, 0.46), S = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
     u[75] = k;
     u.set([...S, 0], 76);
-    u.set([mix(2.5, 2.7, late), mix(2.32, 1.62, late), mix(2.05, 0.92, late), 0], 80);
+    u.set([mix(2.5, 3.0, late), mix(2.32, 1.86, late), mix(2.05, 1.08, late), 0], 80);
     u.set([mix(0.4, 0.36, late), mix(0.45, 0.35, late), mix(0.53, 0.42, late), 0], 84);
     // An orthographic view from the sun around whatever the camera sees, moved in whole texels so edges don't crawl.
     const d = u[36], hx = Math.ceil(d * 0.9 + 4), hy = Math.ceil(d * 0.62 + 5), D = d + 40;

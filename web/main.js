@@ -6,19 +6,19 @@ const show = (el, on) => { el.hidden = !on; };
 const icon = (d) => `<svg viewBox="0 0 32 32" aria-hidden="true">${d}</svg>`;
 // Numbers here describe the tables in src/arsenal.blood and src/world.blood.
 const CARDS = [
-  { name: 'Needles', art: '<path d="M4 28 27 5l1 -1M10 29l16-16M3 21 19 5"/>', arm: 1, text: ['A stream of glass at the nearest body.', 'Two needles at a time.', 'Three needles, faster, each through a second body.', 'Four needles in a storm, each through two more.'] },
-  { name: 'Halo', art: '<path d="M16 4a12 12 0 0 1 11 8c-4-4-9-5-13-3 0-2 1-4 2-5ZM16 28a12 12 0 0 1-11-8c4 4 9 5 13 3 0 2-1 4-2 5Z"/>', arm: 1, text: ['Two crescents circle you and cut.', 'A third crescent, with a deeper cut.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
-  { name: 'Arc', art: '<path d="M4 7l9 5-4 5 11 1-4 6 12 3"/><circle cx="4" cy="7" r="1.6"/><circle cx="28" cy="27" r="1.6"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'Leaps through thirteen.', 'Leaps through twenty, more often.', 'Two arcs at once, twenty-eight leaps each.'] },
-  { name: 'Collapse', art: '<circle cx="16" cy="16" r="3"/><circle cx="16" cy="16" r="12"/><path d="M16 1v6M16 25v6M1 16h6M25 16h6"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'A wider, harder blast.', 'Two at a time.', 'Three at a time, and wider still.'] },
-  { name: 'Quickness', art: '<path d="M5 8l8 8-8 8M15 8l8 8-8 8"/>', text: 'Move 12% faster.' },
-  { name: 'Reach', art: '<path d="M16 5v8M16 19v8M5 16h8M19 16h8M13 10l3 3 3-3M13 22l3-3 3 3M10 13l3 3-3 3M22 13l-3 3 3 3"/>', text: 'Draw energy from 40% further away.' },
-  { name: 'Breadth', art: '<path d="M4 12V4h8M28 12V4h-8M4 20v8h8M28 20v8h-8"/><circle cx="16" cy="16" r="3"/>', text: 'Blades, arcs and blasts cover 12% more ground.' },
-  { name: 'Force', art: '<path d="M16 3l5 13-5 13-5-13Z"/><path d="M11 16h10"/>', text: 'All weapons hit 25% harder.' },
-  { name: 'Haste', art: '<circle cx="16" cy="16" r="12"/><path d="M16 8v8l6 4"/>', text: 'All weapons work 16% faster.' },
-  { name: 'Vigour', art: '<path d="M16 28C6 20 4 14 7 9c3-4 8-3 9 1 1-4 6-5 9-1 3 5 1 11-9 19Z"/>', text: '30 more health, and 45 back now.' },
-  { name: 'Volatile', art: '<path d="M16 16 5 5M16 16 27 7M16 16 6 26M16 16l11 10M16 16V3"/><circle cx="16" cy="16" r="4"/>', text: 'What you kill ruptures and wounds its neighbours.' },
-  { name: 'Mend', art: '<path d="M16 6v20M6 16h20"/>', text: 'Recover 40% of your health.' },
-  { name: 'Overcharge', art: '<path d="M18 3 8 18h7l-1 11 10-16h-7Z"/>', text: '8% more damage from everything, with no limit.' },
+  { name: 'Needles', art: '<path d="M2 23 21 2l2 2ZM5 29 28 7l2 2ZM16 28 30 17l1 2Z"/>', arm: 1, text: ['A stream of glass at the nearest body.', 'Two needles at a time.', 'Three needles, faster, each through a second body.', 'Four needles in a storm, each through two more.'] },
+  { name: 'Halo', art: '<path d="M4 17A12.5 12.5 0 0 1 24 6 13 13 0 0 0 9 9 12 12 0 0 0 4 17ZM28 15A12.5 12.5 0 0 1 8 26a13 13 0 0 0 15-3 12 12 0 0 0 5-8Z"/><circle cx="16" cy="16" r="2.2"/>', arm: 1, text: ['Two crescents circle you and cut.', 'A third crescent, with a deeper cut.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
+  { name: 'Arc', art: '<path d="M2 6 15 11l-3 5 12-1-4 6 11 7-15-5 3-5-12 1 4-6Z"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'Leaps through thirteen.', 'Leaps through twenty, more often.', 'Two arcs at once, twenty-eight leaps each.'] },
+  { name: 'Collapse', art: '<circle cx="16" cy="16" r="5"/><path d="M14.5 1h3L16 9ZM14.5 31h3L16 23ZM1 14.5v3L9 16ZM31 14.5v3L23 16ZM4.3 6.4l2.1-2.1L11 11ZM27.7 6.4l-2.1-2.1L21 11ZM4.3 25.6l2.1 2.1L11 21ZM27.7 25.6l-2.1 2.1L21 21Z"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'A wider, harder blast.', 'Two at a time.', 'Three at a time, and wider still.'] },
+  { name: 'Quickness', art: '<path d="M3 5 15 16 3 27l5-11ZM15 5l13 11-13 11 5-11Z"/>', text: 'Move 12% faster.' },
+  { name: 'Reach', art: '<path d="M16 9l5 7-5 7-5-7ZM16 1l2 3-2 3-2-3ZM16 25l2 3-2 3-2-3ZM4 13l2 3-2 3-2-3ZM28 13l2 3-2 3-2-3Z"/>', text: 'Draw energy from 40% further away.' },
+  { name: 'Breadth', art: '<circle cx="16" cy="16" r="3.5"/><path d="M16 7.5a8.5 8.5 0 0 1 0 17 9.5 9.5 0 0 0 0-17ZM16 7.5a8.5 8.5 0 0 0 0 17 9.5 9.5 0 0 1 0-17ZM17 1.5a14.5 14.5 0 0 1 0 29 17 17 0 0 0 0-29ZM15 1.5a14.5 14.5 0 0 0 0 29 17 17 0 0 1 0-29Z"/>', text: 'Blades, arcs and blasts cover 12% more ground.' },
+  { name: 'Force', art: '<path d="M16 1 9 17l7 14Z"/><path d="M16 1l7 16-7 14Z" opacity=".55"/>', text: 'All weapons hit 25% harder.' },
+  { name: 'Haste', art: '<path fill-rule="evenodd" d="M16 2a14 14 0 1 0 0 28 14 14 0 0 0 0-28Zm0 2.5a11.5 11.5 0 1 1 0 23 11.5 11.5 0 0 1 0-23Z"/><path d="M15 17 23 7l-5 12Z"/>', text: 'All weapons work 16% faster.' },
+  { name: 'Vigour', art: '<path d="M16 2c5 9 9.5 13 9.5 18.5a9.5 9.5 0 0 1-19 0C6.5 15 11 11 16 2Z"/>', text: '30 more health, and 45 back now.' },
+  { name: 'Volatile', art: '<path d="M15 1l3 9 8-6-5 9 10 1-9 4 6 9-9-5-1 9-4-9-8 6 4-9-9-1 8-4-5-8 8 4Z"/>', text: 'What you kill ruptures and wounds its neighbours.' },
+  { name: 'Mend', art: '<path fill-rule="evenodd" d="M16 2c5 9 9.5 13 9.5 18.5a9.5 9.5 0 0 1-19 0C6.5 15 11 11 16 2Zm0 5c-3 5.5-7 9.5-7 13h14c0-3.5-4-7.5-7-13Z"/>', text: 'Recover 40% of your health.' },
+  { name: 'Overcharge', art: '<path d="M16 1l11 11-11-5-11 5ZM16 10l11 11-11-5-11 5ZM16 19l11 11-11-5-11 5Z"/>', text: '8% more damage from everything, with no limit.' },
 ];
 const ARM_MAX = 4, GIFT_MAX = 3;
 const pips = (n, max, fresh) => `<span class="pips">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : i === n && fresh ? 'new' : ''}"></i>`).join('')}</span>`;
@@ -86,7 +86,7 @@ async function start() {
     phase = s.phase;
     show($('#title'), phase === PHASE.title); show($('#pick'), phase === PHASE.level); show($('#pause'), false); show($('#end'), false);
     show($('#hud'), phase !== PHASE.title);
-    document.body.classList.toggle('playing', phase === PHASE.play);
+    document.body.classList.toggle('playing', phase === PHASE.play); document.body.classList.toggle('title', phase === PHASE.title);
     if (phase === PHASE.level) deal(s);
     if (phase === PHASE.title) $('#start').focus(); else document.activeElement?.blur();
   }
@@ -100,7 +100,7 @@ async function start() {
     el.hpBar.style.transform = `scaleX(${Math.max(0, s.hp / s.top)})`; put(el.hpText, String(Math.ceil(s.hp))); el.hp.className = s.hp / s.top < 0.35 ? 'low' : '';
     show(el.boss, s.boss >= 0); if (s.boss >= 0) el.bossBar.style.transform = `scaleX(${s.boss})`;
     const have = [s.needle, s.halo, s.arc, s.nova, s.speed, s.reach, s.area, s.power, s.haste, s.vigor, s.volatile], sig = have.join();
-    if (sig !== shownKit) { shownKit = sig; el.kit.innerHTML = have.map((n, i) => (n ? `<div class="item${i < 4 ? '' : ' gift'}">${icon(CARDS[i].art)}${pips(n, i < 4 ? ARM_MAX : GIFT_MAX)}</div>` : '')).join(''); }
+    if (sig !== shownKit) { shownKit = sig; const row = (a, b) => `<div>${have.map((n, i) => (n && i >= a && i < b ? `<div class="item${i < 4 ? '' : ' gift'}">${icon(CARDS[i].art)}${pips(n, i < 4 ? ARM_MAX : GIFT_MAX)}</div>` : '')).join('')}</div>`; el.kit.innerHTML = row(4, 11) + row(0, 4); }
   }
 
   // ---- input
