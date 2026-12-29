@@ -101,7 +101,7 @@ fn World.walk(mut w: World, dt: f32, ix: f32, iz: f32) {
     w.safe = (w.safe - dt).max(0.0)
     if w.phase == DEAD { return }
     w.regen -= dt
-    if w.regen <= 0.0 { w.hp = (w.hp + dt * 1.6).min(w.top_hp()) }
+    if w.regen <= 0.0 { w.hp = (w.hp + dt * 2.4).min(w.top_hp()) }
     let x = ix
     let z = iz
     if w.bot || w.phase == TITLE {
