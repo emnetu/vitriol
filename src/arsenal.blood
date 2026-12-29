@@ -1,0 +1,346 @@
+/// The four weapons. All of them aim themselves.
+namespace vitriol
+
+pub const NEEDLE: u64 = 0
+pub const HALO: u64 = 1
+pub const ARC: u64 = 2
+pub const NOVA: u64 = 3
+pub const ARM_MAX: u32 = 4
+
+// By level: how often, how many, how hard.
+const N_RATE: [f32; 5] = [0.0, 5.5, 6.5, 8.0, 12.0]
+const N_COUNT: [u32; 5] = [0, 1, 2, 3, 5]
+const N_DMG: [f32; 5] = [0.0, 10.0, 11.0, 15.0, 18.0]
+const N_PIERCE: [u32; 5] = [0, 1, 1, 3, 5]
+pub const H_COUNT: [u32; 5] = [0, 2, 3, 5, 12]
+const H_DMG: [f32; 5] = [0.0, 16.0, 20.0, 26.0, 32.0]
+const H_SPIN: [f32; 5] = [0.0, 3.3, 3.6, 4.2, 4.8]
+const A_WAIT: [f32; 5] = [0.0, 1.6, 1.4, 1.0, 0.75]
+const A_JUMPS: [u32; 5] = [0, 7, 13, 20, 28]
+const A_DMG: [f32; 5] = [0.0, 18.0, 24.0, 32.0, 42.0]
+const V_WAIT: [f32; 5] = [0.0, 5.6, 5.0, 4.4, 3.6]
+const V_R: [f32; 5] = [0.0, 6.2, 7.8, 8.6, 10.5]
+const V_DMG: [f32; 5] = [0.0, 75.0, 110.0, 150.0, 220.0]
+
+/// Index of the closest living enemy within `far`, or -1.
+pub fn World.closest(w: World, x: f32, z: f32, far: f32) -> i32 {
+    let best: i32 = -1
+    let bd = far * far
+    for i in 0..w.en.len() {
+        let e = w.en[i]
+        if e.dying > 0.0 || e.grow < 0.25 { continue }
+        let dx = e.x - x
+        let dz = e.z - z
+        let d = dx * dx + dz * dz - e.r * e.r
+        if d < bd {
+            bd = d
+            best = i.to_i32()
+        }
+    }
+    best
+}
+
+pub fn World.arsenal(mut w: World, dt: f32) {
+    for k in 0..4 { w.cools[k] -= dt * w.haste() }
+    w.needles(dt)
+    if w.arms[HALO] > 0 { w.halo(dt) }
+    w.arcs(dt)
+    w.blasts(dt)
+}
+
+fn World.needles(mut w: World, dt: f32) {
+    let lv = w.arms[NEEDLE].to_u64()
+    if lv > 0 && w.cools[NEEDLE] <= 0.0 {
+        let i = w.closest(w.px, w.pz, 24.0)
+        if i < 0 {
+            w.cools[NEEDLE] = 0.05
+        } else {
+            w.cools[NEEDLE] += 1.0 / N_RATE[lv]
+            if w.cools[NEEDLE] < 0.0 { w.cools[NEEDLE] = 0.0 }
+            let e = w.en[i.to_u64()]
+            let d = hyp(e.x - w.px, e.z - w.pz)
+            // Lead the target a little.
+            let a = (e.x + e.vx * d / 46.0 - w.px).atan2(e.z + e.vz * d / 46.0 - w.pz)
+            w.face = a
+            let n = N_COUNT[lv]
+            for j in 0..n {
+                if w.shots.len() >= MAX_SHOTS { break }
+                let off = (j.to_f32() - (n - 1).to_f32() * 0.5) * 0.1 + w.rng.s() * 0.025
+                let b = a + off
+                let sx = b.sin()
+                let sz = b.cos()
+                w.shots.push(Shot {
+                    x: w.px + sx * 0.7, z: w.pz + sz * 0.7, vx: sx * 46.0, vz: sz * 46.0
+                    life: 0.62, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
+                })
+            }
+            w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 3.2, 0.5, 0.55, 0.8, 1.0, 0.07)
+            w.cue(0, w.px, 0.3, w.rng.span(0.94, 1.08))
+        }
+    }
+    let wide = 0.26 * w.area()
+    let i: u64 = 0
+    while i < w.shots.len() {
+        let s = w.shots[i]
+        s.life -= dt
+        s.x += s.vx * dt
+        s.z += s.vz * dt
+        let gone = s.life <= 0.0
+        if !gone {
+            w.gather(s.x, s.z, wide)
+            for q in 0..w.near.len() {
+                let id = w.near[q].to_u64()
+                let e = w.en[id]
+                if e.seed == s.last { continue }
+                s.last = e.seed
+                let killed = w.strike(id, s.dmg, s.vx / 46.0, s.vz / 46.0, 13.0, NEEDLE)
+                w.spark(s.x, 0.7, s.z, s.vx * 0.35, s.vz * 0.35, if killed { 4 } else { 2 })
+                if s.pierce == 0 {
+                    gone = true
+                    break
+                }
+                s.pierce -= 1
+            }
+        }
+        if gone {
+            let last = w.shots.len() - 1
+            w.shots[i] = w.shots[last]
+            w.shots.truncate(last)
+        } else {
+            w.shots[i] = s
+            i += 1
+        }
+    }
+}
+
+/// Where blade `j` is: angle, radius and which way it turns.
+pub fn World.blade(w: World, j: u32) -> (f32, f32, f32) {
+    let lv = w.arms[HALO].to_u64()
+    let n = H_COUNT[lv]
+    let base = 3.1 * (0.6 + 0.4 * w.area())
+    if lv < 4 {
+        (w.spin + j.to_f32() * TAU / n.to_f32(), base + lv.to_f32() * 0.25, 1.0)
+    } else if j < 5 {
+        (w.spin + j.to_f32() * TAU / 5.0, base * 0.95, 1.0)
+    } else {
+        (0.0 - w.spin * 0.8 + j.to_f32() * TAU / 7.0, base * 1.75, -1.0)
+    }
+}
+
+fn World.halo(mut w: World, dt: f32) {
+    let lv = w.arms[HALO].to_u64()
+    w.spin += H_SPIN[lv] * w.haste() * dt
+    if w.spin > 1000.0 { w.spin -= TAU * 100.0 }
+    for j in 0..H_COUNT[lv] {
+        let (a, r, way) = w.blade(j)
+        let x = w.px + a.sin() * r
+        let z = w.pz + a.cos() * r
+        w.gather(x, z, 0.75 * w.area())
+        for q in 0..w.near.len() {
+            let id = w.near[q].to_u64()
+            if w.en[id].cut > 0.0 { continue }
+            w.en[id].cut = 0.24
+            // Fling along the cut and a little outward.
+            let tx = a.cos() * way * 0.85 + a.sin() * 0.5
+            let tz = 0.0 - a.sin() * way * 0.85 + a.cos() * 0.5
+            w.strike(id, H_DMG[lv], tx, tz, 20.0, HALO)
+            w.spark(x, 0.8, z, tx * 12.0, tz * 12.0, 4)
+            w.cue(7, x, 0.5, w.rng.span(0.9, 1.15))
+        }
+    }
+}
+
+fn World.arcs(mut w: World, dt: f32) {
+    let lv = w.arms[ARC].to_u64()
+    if lv > 0 && w.cools[ARC] <= 0.0 {
+        let i = w.closest(w.px, w.pz, 13.0 * w.area())
+        if i < 0 {
+            w.cools[ARC] = 0.1
+        } else {
+            w.cools[ARC] = A_WAIT[lv]
+            let forks: u32 = if lv >= 4 { 2 } else { 1 }
+            for _f in 0..forks {
+                w.marks += 1
+                w.chains.push(Chain { x: w.px, z: w.pz, left: A_JUMPS[lv], wait: 0.0, dmg: A_DMG[lv], mark: w.marks, width: 1.0 })
+            }
+            w.cue(4, w.px, 0.8, w.rng.span(0.92, 1.1))
+        }
+    }
+    let i: u64 = 0
+    while i < w.chains.len() {
+        let c = w.chains[i]
+        c.wait -= dt
+        // The arc runs from body to body fast enough to feel instant, slow enough to follow.
+        while c.wait <= 0.0 && c.left > 0 {
+            c.wait += 0.022
+            w.gather(c.x, c.z, 6.4 * w.area())
+            let best: i32 = -1
+            let score: f32 = 1000000.0
+            for q in 0..w.near.len() {
+                let id = w.near[q].to_u64()
+                let e = w.en[id]
+                if e.mark == c.mark { continue }
+                // Prefer a decent leap over the next one along, so arcs travel.
+                let d = hyp(e.x - c.x, e.z - c.z)
+                let s = (d - 3.4).abs() + w.rng.f() * 1.6
+                if s < score {
+                    score = s
+                    best = id.to_i32()
+                }
+            }
+            if best < 0 {
+                c.left = 0
+                break
+            }
+            let id = best.to_u64()
+            let e = w.en[id]
+            w.en[id].mark = c.mark
+            let d = hyp(e.x - c.x, e.z - c.z).max(0.1)
+            if w.bolts.len() < MAX_BOLTS {
+                w.bolts.push(Bolt { x0: c.x, z0: c.z, x1: e.x, z1: e.z, age: 0.0, life: 0.24, seed: w.rng.f() * 100.0, width: c.width })
+            }
+            w.flash(e.x, e.z, 3.4, 1.6, 0.6, 0.55, 1.0, 0.16)
+            w.strike(id, c.dmg, (e.x - c.x) / d, (e.z - c.z) / d, 9.0, ARC)
+            w.spark(e.x, 0.8, e.z, 0.0, 0.0, 3)
+            c.x = e.x
+            c.z = e.z
+            c.left -= 1
+            c.width *= 0.97
+        }
+        if c.left == 0 {
+            let last = w.chains.len() - 1
+            w.chains[i] = w.chains[last]
+            w.chains.truncate(last)
+        } else {
+            w.chains[i] = c
+            i += 1
+        }
+    }
+}
+
+/// The thickest part of the crowd within reach.
+fn World.densest(mut w: World, far: f32) -> (bool, f32, f32) {
+    let n = w.en.len().to_u32()
+    let best: f32 = 0.0
+    let bx: f32 = 0.0
+    let bz: f32 = 0.0
+    if n > 0 {
+        for _k in 0..26 {
+            let e = w.en[w.rng.pick(n).to_u64()]
+            let d = hyp(e.x - w.px, e.z - w.pz)
+            if e.dying > 0.0 || d > far { continue }
+            w.gather(e.x, e.z, 4.0)
+            let s = w.near.len().to_f32() * (1.3 - 0.6 * d / far)
+            if s > best {
+                best = s
+                bx = e.x
+                bz = e.z
+            }
+        }
+    }
+    (best > 0.0, bx, bz)
+}
+
+fn World.blasts(mut w: World, dt: f32) {
+    let lv = w.arms[NOVA].to_u64()
+    if lv > 0 && w.cools[NOVA] <= 0.0 {
+        let count: u32 = if lv >= 4 { 3 } else if lv >= 3 { 2 } else { 1 }
+        w.cools[NOVA] = 0.2
+        for j in 0..count {
+            let (ok, x, z) = w.densest(17.0)
+            if !ok { break }
+            w.cools[NOVA] = V_WAIT[lv]
+            w.throw_nova(x, z, V_R[lv] * w.area() * if j > 0 { 0.8 } else { 1.0 }, V_DMG[lv], 0.0 - j.to_f32() * 0.35)
+        }
+    }
+    let i: u64 = 0
+    while i < w.novas.len() {
+        let v = w.novas[i]
+        v.t += dt
+        let over = false
+        match v.stage {
+            0 => {
+                if v.t >= 0.42 {
+                    v.stage = 1
+                    v.t = 0.0
+                    w.cue(5, v.x, 0.9, 1.0)
+                }
+            }
+            1 => {
+                // Gather: everything nearby is dragged into the middle.
+                let k = v.t / 0.62
+                w.gather(v.x, v.z, v.r * 1.15)
+                for q in 0..w.near.len() {
+                    let id = w.near[q].to_u64()
+                    let e = w.en[id]
+                    let m = E_MASS[e.kind.to_u64()]
+                    let gx = v.x - e.x
+                    let gz = v.z - e.z
+                    let g = hyp(gx, gz).max(0.3)
+                    let by = (18.0 + 70.0 * k * k) * dt * sat(g * 0.6) / m.sqrt()
+                    // Spiral, don't just slide.
+                    w.en[id].kx += (gx / g + gz / g * 0.55) * by
+                    w.en[id].kz += (gz / g - gx / g * 0.55) * by
+                    w.en[id].flash = w.en[id].flash.max(k * 0.5)
+                }
+                if v.t >= 0.62 {
+                    v.stage = 2
+                    v.t = 0.0
+                    v.front = 0.0
+                    w.detonate(v.x, v.z, v.r)
+                }
+            }
+            _ => {
+                // The front sweeps out, so the kills run through the crowd as a wave.
+                let was = v.front
+                v.front += v.r * dt / 0.2
+                w.gather(v.x, v.z, v.front.min(v.r))
+                for q in 0..w.near.len() {
+                    let id = w.near[q].to_u64()
+                    let e = w.en[id]
+                    let gx = e.x - v.x
+                    let gz = e.z - v.z
+                    let g = hyp(gx, gz).max(0.05)
+                    // Struck once, as the front first touches it.
+                    if was > 0.0 && g - e.r < was { continue }
+                    let fall = 1.0 - 0.45 * g / v.r
+                    if w.strike(id, v.dmg * fall, gx / g, gz / g, 34.0 * fall, NOVA) { v.killed += 1 }
+                }
+                if v.front >= v.r {
+                    over = true
+                    if v.killed >= 14 { w.linger(0.32, 0.38) }
+                }
+            }
+        }
+        if over {
+            let last = w.novas.len() - 1
+            w.novas[i] = w.novas[last]
+            w.novas.truncate(last)
+        } else {
+            w.novas[i] = v
+            i += 1
+        }
+    }
+}
+
+pub fn World.throw_nova(mut w: World, x: f32, z: f32, r: f32, dmg: f32, delay: f32) {
+    if w.novas.len() >= 24 { return }
+    w.novas.push(Nova { x0: w.px, z0: w.pz, x, z, t: delay, stage: 0, r, front: 0.0, dmg, killed: 0, echo: 0 })
+}
+
+/// The visible and audible half of a blast.
+pub fn World.detonate(mut w: World, x: f32, z: f32, r: f32) {
+    w.flash(x, z, r * 2.6, 7.0, 1.0, 0.62, 0.28, 0.5)
+    w.flash(x, z, r * 1.2, 9.0, 1.0, 0.9, 0.75, 0.14)
+    w.rings.push(Ring { x, z, r: 0.4, speed: r * 4.6, power: 1.0, age: 0.0, life: 0.42 })
+    w.stamp(x, z, r * 0.75, 1.0, 0.0, 0.0)
+    w.jolt(0.5)
+    w.punch(2.2)
+    w.hitch(0.055)
+    w.cue(6, x, 1.0, w.rng.span(0.92, 1.05))
+    for _i in 0..46 {
+        let a = w.rng.f() * TAU
+        let go = w.rng.span(8.0, 30.0)
+        w.spark(x, 0.5, z, a.cos() * go, a.sin() * go, 2)
+    }
+}

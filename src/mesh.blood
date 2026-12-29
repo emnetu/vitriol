@@ -1,0 +1,193 @@
+/// Every mesh in the game, built from arithmetic. Eight floats a vertex: position, normal, which
+/// part of the body it belongs to (0 is the fluid, the rest are shards), and how far along that part.
+namespace vitriol
+
+pub struct Mesh { v: Vec<f32>, ix: Vec<u32> }
+
+fn Mesh.vert(mut m: Mesh, x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, part: f32, along: f32) -> u32 {
+    let at = (m.v.len() / 8).to_u32()
+    m.v.push(x)
+    m.v.push(y)
+    m.v.push(z)
+    m.v.push(nx)
+    m.v.push(ny)
+    m.v.push(nz)
+    m.v.push(part)
+    m.v.push(along)
+    at
+}
+
+/// A flat triangle with its own three corners.
+fn Mesh.face(mut m: Mesh, a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32), part: f32) {
+    let (ux, uy, uz) = (b.0 - a.0, b.1 - a.1, b.2 - a.2)
+    let (vx, vy, vz) = (c.0 - a.0, c.1 - a.1, c.2 - a.2)
+    let nx = uy * vz - uz * vy
+    let ny = uz * vx - ux * vz
+    let nz = ux * vy - uy * vx
+    let l = (nx * nx + ny * ny + nz * nz).sqrt().max(0.000001)
+    let i = m.vert(a.0, a.1, a.2, nx / l, ny / l, nz / l, part, a.1)
+    let j = m.vert(b.0, b.1, b.2, nx / l, ny / l, nz / l, part, b.1)
+    let k = m.vert(c.0, c.1, c.2, nx / l, ny / l, nz / l, part, c.1)
+    m.ix.push(i)
+    m.ix.push(j)
+    m.ix.push(k)
+}
+
+fn Mesh.mid(mut m: Mesh, a: u32, b: u32, mut seen: Map<u64, u32>) -> u32 {
+    let lo = std.num.min(a, b).to_u64()
+    let hi = std.num.max(a, b).to_u64()
+    let key = hi * 65536 + lo
+    if seen.get_view(key) is .Some(v) { return v }
+    let (i, j) = (a.to_u64() * 8, b.to_u64() * 8)
+    let x = m.v[i] + m.v[j]
+    let y = m.v[i + 1] + m.v[j + 1]
+    let z = m.v[i + 2] + m.v[j + 2]
+    let l = (x * x + y * y + z * z).sqrt()
+    let at = m.vert(x / l, y / l, z / l, x / l, y / l, z / l, 0.0, 0.0)
+    seen.insert(key, at)
+    at
+}
+
+/// A sphere of equal triangles, split `depth` times.
+fn Mesh.ball(mut m: Mesh, depth: u32) {
+    let g: f32 = 0.85065081
+    let s: f32 = 0.52573111
+    let p: [f32; 36] = [
+        -s, g, 0.0, s, g, 0.0, -s, -g, 0.0, s, -g, 0.0
+        0.0, -s, g, 0.0, s, g, 0.0, -s, -g, 0.0, s, -g
+        g, 0.0, -s, g, 0.0, s, -g, 0.0, -s, -g, 0.0, s
+    ]
+    for i in 0..12 {
+        m.vert(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], p[i * 3], p[i * 3 + 1], p[i * 3 + 2], 0.0, 0.0)
+    }
+    let f: [u32; 60] = [
+        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8
+        3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+    ]
+    let ix: Vec<u32> = []
+    for i in 0..60 { ix.push(f[i]) }
+    for _d in 0..depth {
+        let seen: Map<u64, u32> = Map.new()
+        let next: Vec<u32> = []
+        for t in 0..ix.len() / 3 {
+            let (a, b, c) = (ix[t * 3], ix[t * 3 + 1], ix[t * 3 + 2])
+            let ab = m.mid(a, b, mut seen)
+            let bc = m.mid(b, c, mut seen)
+            let ca = m.mid(c, a, mut seen)
+            let q: [u32; 12] = [a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca]
+            for k in 0..12 { next.push(q[k]) }
+        }
+        ix = move next
+    }
+    for i in ix { m.ix.push(i) }
+}
+
+/// A splinter: a long, uneven double pyramid standing on its base.
+fn Mesh.splinter(mut m: Mesh, part: f32) {
+    let top: (f32, f32, f32) = (0.03, 1.0, 0.0)
+    let low: (f32, f32, f32) = (0.0, -0.25, 0.0)
+    let a: (f32, f32, f32) = (0.17, 0.22, 0.04)
+    let b: (f32, f32, f32) = (-0.05, 0.3, 0.11)
+    let c: (f32, f32, f32) = (-0.15, 0.18, -0.02)
+    let d: (f32, f32, f32) = (0.02, 0.26, -0.12)
+    m.face(top, b, a, part)
+    m.face(top, c, b, part)
+    m.face(top, d, c, part)
+    m.face(top, a, d, part)
+    m.face(low, a, b, part)
+    m.face(low, b, c, part)
+    m.face(low, c, d, part)
+    m.face(low, d, a, part)
+}
+
+/// The figure: a hooded shape turned on a lathe, narrow at the waist, with an uneven hem.
+fn Mesh.figure(mut m: Mesh) {
+    let rows: [f32; 26] = [
+        0.62, 0.02, 0.5, 0.28, 0.38, 0.62, 0.3, 0.92, 0.33, 1.16, 0.4, 1.34, 0.3, 1.46
+        0.17, 1.52, 0.21, 1.64, 0.24, 1.78, 0.19, 1.95, 0.09, 2.1, 0.0, 2.24
+    ]
+    let sides: u32 = 11
+    for r in 0..12 {
+        let (r0, y0) = (rows[r * 2], rows[r * 2 + 1])
+        let (r1, y1) = (rows[r * 2 + 2], rows[r * 2 + 3])
+        for s in 0..sides {
+            let a0 = s.to_f32() * TAU / sides.to_f32()
+            let a1 = (s + 1).to_f32() * TAU / sides.to_f32()
+            let p0 = (r0 * a0.sin(), y0, r0 * a0.cos())
+            let p1 = (r0 * a1.sin(), y0, r0 * a1.cos())
+            let q0 = (r1 * a0.sin(), y1, r1 * a0.cos())
+            let q1 = (r1 * a1.sin(), y1, r1 * a1.cos())
+            m.face(p0, p1, q1, 0.0)
+            if r1 > 0.0 { m.face(p0, q1, q0, 0.0) }
+        }
+    }
+}
+
+/// A crescent of glass: its outer edge is keen, its back is thick. `x` runs along the swing.
+fn Mesh.crescent(mut m: Mesh) {
+    let n: u32 = 12
+    for i in 0..n {
+        let u0 = i.to_f32() / n.to_f32() * 2.0 - 1.0
+        let u1 = (i + 1).to_f32() / n.to_f32() * 2.0 - 1.0
+        let out0 = 0.42 - u0 * u0 * 0.62
+        let out1 = 0.42 - u1 * u1 * 0.62
+        let in0 = 0.02 - u0 * u0 * 0.22
+        let in1 = 0.02 - u1 * u1 * 0.22
+        let h0 = 0.1 * (1.0 - u0 * u0)
+        let h1 = 0.1 * (1.0 - u1 * u1)
+        let (o0, o1) = (v3(u0, 0.0, out0), v3(u1, 0.0, out1))
+        let (i0, i1) = ((u0, h0, in0), (u1, h1, in1))
+        let (j0, j1) = ((u0, 0.0 - h0, in0), (u1, 0.0 - h1, in1))
+        m.face(o0, o1, i1, 0.0)
+        m.face(o0, i1, i0, 0.0)
+        m.face(o1, o0, j0, 0.0)
+        m.face(o1, j0, j1, 0.0)
+        m.face(i0, i1, j1, 0.0)
+        m.face(i0, j1, j0, 0.0)
+    }
+}
+
+@inline
+fn v3(x: f32, y: f32, z: f32) -> (f32, f32, f32) { (x, y, z) }
+
+fn Mesh.octa(mut m: Mesh) {
+    let t: (f32, f32, f32) = (0.0, 1.0, 0.0)
+    let b: (f32, f32, f32) = (0.0, -1.0, 0.0)
+    for i in 0..4 {
+        let a0 = i.to_f32() * TAU / 4.0
+        let a1 = a0 + TAU / 4.0
+        let p = v3(a0.sin(), 0.0, a0.cos())
+        let q = v3(a1.sin(), 0.0, a1.cos())
+        m.face(p, q, t, 0.0)
+        m.face(q, p, b, 0.0)
+    }
+}
+
+/// 0-5 the enemies, 6 a splinter, 7 the figure, 8 a blade, 9 a gem.
+pub fn build_mesh(kind: u32) -> Mesh {
+    let m = Mesh { v: [], ix: [] }
+    let shards: [u32; 6] = [5, 12, 9, 7, 2, 30]
+    if kind < 6 {
+        m.ball(if kind == HULK { 3 } else if kind == BOSS { 4 } else { 2 })
+        for s in 0..shards[kind.to_u64()] { m.splinter((s + 1).to_f32()) }
+    } else if kind == 6 {
+        m.splinter(0.0)
+    } else if kind == 7 {
+        m.figure()
+    } else if kind == 8 {
+        m.crescent()
+    } else {
+        m.octa()
+    }
+    m
+}
+
+/// Write mesh `kind`; answers `vertices * 65536 + indices`.
+@export("vt_mesh")
+pub fn vt_mesh(kind: u32, mut v: [f32], mut ix: [u32]) -> u32 {
+    let m = build_mesh(kind)
+    if m.v.len() > v.len() || m.ix.len() > ix.len() { return 0 }
+    for i in 0..m.v.len() { v[i] = m.v[i] }
+    for i in 0..m.ix.len() { ix[i] = m.ix[i] }
+    (m.v.len() / 8).to_u32() * 65536 + m.ix.len().to_u32()
+}

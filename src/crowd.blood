@@ -1,0 +1,299 @@
+/// The crowd: how enemies move, get hurt and come apart.
+namespace vitriol
+
+/// Health grows with the clock; the player grows faster.
+pub fn toughness(t: f32) -> f32 {
+    let m = t / 60.0
+    1.0 + m * 0.42 + m * m * 0.075
+}
+
+pub fn World.add(mut w: World, kind: u32, x: f32, z: f32, grow: f32) -> bool {
+    if w.en.len() >= MAX_EN { return false }
+    let k = kind.to_u64()
+    let r = E_R[k] * if kind == BOSS { 1.0 } else { w.rng.span(0.88, 1.14) }
+    let hp = E_HP[k] * if kind == BOSS { 1.0 } else { toughness(w.t) }
+    w.en.push(Enemy {
+        x, z, vx: 0.0, vz: 0.0, kx: 0.0, kz: 0.0, r, hp, top: hp, yaw: (w.px - x).atan2(w.pz - z), kind
+        seed: w.rng.f() * 100.0, flash: 0.0, charge: 0.0, grow, dying: 0.0, sx: 1.0, sz: 0.0, sq: 0.0, sv: 0.0
+        cool: w.rng.span(1.0, 3.0), touch: 0.0, cut: 0.0, mark: 0
+    })
+    true
+}
+
+pub fn World.crowd(mut w: World, dt: f32) {
+    let n = w.en.len()
+    let hunted = w.phase != DEAD
+    let drag = (0.0 - 5.5 * dt).exp()
+    for i in 0..n {
+        let e = w.en[i]
+        e.flash = (e.flash - dt * 7.0).max(0.0)
+        // A damped spring, so a hit wobbles through the body.
+        e.sv += (0.0 - e.sq * 420.0 - e.sv * 15.0) * dt
+        e.sq = clampf(e.sq + e.sv * dt, -0.6, 0.6)
+        if e.dying > 0.0 {
+            e.dying = (e.dying - dt).max(0.0001)
+            e.x += e.kx * dt * 0.35
+            e.z += e.kz * dt * 0.35
+            w.en[i] = e
+            continue
+        }
+        e.grow = (e.grow + dt * 1.5).min(1.0)
+        e.touch = (e.touch - dt).max(0.0)
+        e.cut = (e.cut - dt).max(0.0)
+        let dx = w.px - e.x
+        let dz = w.pz - e.z
+        let d = hyp(dx, dz).max(0.001)
+        if e.kind == BOSS {
+            w.en[i] = e
+            w.boss_think(i, dx / d, dz / d, d, dt)
+            continue
+        }
+        // Anything left far behind comes back in ahead of the player.
+        if d > 62.0 && w.stress == 0 {
+            let (x, z) = w.doorway()
+            e.x = x
+            e.z = z
+            e.grow = 0.2
+            w.en[i] = e
+            continue
+        }
+        let ux = dx / d
+        let uz = dz / d
+        let k = e.kind.to_u64()
+        let go = E_SPEED[k]
+        let sway = (w.t * 1.7 + e.seed).sin()
+        let ax = ux
+        let az = uz
+        match e.kind {
+            DART => {
+                ax = ux - uz * sway * 0.45
+                az = uz + ux * sway * 0.45
+                go *= 1.0 + 0.25 * (w.t * 5.0 + e.seed * 3.0).sin()
+            }
+            MOTE => {
+                ax = ux - uz * sway * 0.8
+                az = uz + ux * sway * 0.8
+            }
+            HULK => { go *= 0.55 + 0.6 * sat((w.t * 2.6 + e.seed).sin() + 0.6) }
+            SPIT => {
+                // Hold a distance, circle, light up, spit.
+                let hold = sat((d - 10.5) * 0.5) - sat((9.0 - d) * 0.5)
+                let side: f32 = if e.seed > 50.0 { 0.6 } else { -0.6 }
+                ax = ux * hold - uz * side
+                az = uz * hold + ux * side
+                e.cool -= dt
+                if e.cool < 0.7 && d < 19.0 {
+                    e.charge = sat(1.0 - e.cool / 0.7)
+                    go *= 0.25
+                    if e.cool <= 0.0 {
+                        e.cool = w.rng.span(2.8, 4.4)
+                        e.charge = 0.0
+                        e.sv -= 9.0
+                        if hunted { w.spit(e.x, e.z, ux, uz, 8.5) }
+                    }
+                } else if e.cool < 0.7 {
+                    e.cool = 0.7
+                    e.charge = 0.0
+                }
+            }
+            _ => {}
+        }
+        if !hunted {
+            // With nobody left to chase, the crowd wheels around the body.
+            ax = ux * sat(d * 0.2 - 0.9) - uz * 0.8
+            az = uz * sat(d * 0.2 - 0.9) + ux * 0.8
+            go *= 0.6
+        }
+        go *= e.grow * e.grow
+        // Keep out of each other. Each body yields by how much lighter it is.
+        let ox: f32 = 0.0
+        let oz: f32 = 0.0
+        let i0 = clampf((e.x - e.r - 0.7) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+        let i1 = clampf((e.x + e.r + 0.7) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+        let j0 = clampf((e.z - e.r - 0.7) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+        let j1 = clampf((e.z + e.r + 0.7) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+        let mine = E_MASS[k]
+        for j in j0..=j1 {
+            let a = w.head[j * GRID + i0].to_u64()
+            let b = w.head[j * GRID + i1 + 1].to_u64()
+            for q in a..b {
+                let m = w.order[q].to_u64()
+                if m == i { continue }
+                let o = w.en[m]
+                let gx = e.x - o.x
+                let gz = e.z - o.z
+                let need = (e.r + o.r) * 0.94
+                let g2 = gx * gx + gz * gz
+                if g2 >= need * need || g2 < 0.000001 { continue }
+                let g = g2.sqrt()
+                let their = E_MASS[o.kind.to_u64()]
+                let by = (need - g) / g * their / (mine + their)
+                ox += gx * by
+                oz += gz * by
+            }
+        }
+        if w.boss >= 0 {
+            let o = w.en[w.boss.to_u64()]
+            let gx = e.x - o.x
+            let gz = e.z - o.z
+            let g = hyp(gx, gz).max(0.01)
+            let need = e.r + o.r
+            if g < need {
+                ox += gx / g * (need - g)
+                oz += gz / g * (need - g)
+            }
+        }
+        let cap = 9.0 * dt
+        let ol = hyp(ox, oz)
+        if ol > cap {
+            ox *= cap / ol
+            oz *= cap / ol
+        }
+        let turn = ease(if e.kind == HULK { 2.5 } else { 6.0 }, dt)
+        e.vx += (ax * go - e.vx) * turn
+        e.vz += (az * go - e.vz) * turn
+        e.kx *= drag
+        e.kz *= drag
+        e.x = clampf(e.x + (e.vx + e.kx) * dt + ox * 0.6, -126.0, 126.0)
+        e.z = clampf(e.z + (e.vz + e.kz) * dt + oz * 0.6, -126.0, 126.0)
+        e.yaw += wrap_pi(e.vx.atan2(e.vz) - e.yaw) * ease(9.0, dt)
+        // Touching the player hurts, and shoves this one back.
+        let reach = e.r + 0.42
+        if d < reach && hunted {
+            let by = reach - d
+            e.x -= ux * by
+            e.z -= uz * by
+            if e.touch <= 0.0 && e.grow > 0.7 {
+                e.touch = 0.7
+                e.sv += 6.0
+                w.wound(E_DMG[k] * (1.0 + w.t / 900.0), ux, uz)
+            }
+        }
+        w.en[i] = e
+    }
+    // Bursts happen after everyone has moved, from the back so removal keeps the rest in place.
+    let i = w.en.len()
+    while i > 0 {
+        i -= 1
+        let e = w.en[i]
+        if e.dying > 0.0 && e.dying <= 0.0002 {
+            let last = w.en.len() - 1
+            w.en[i] = w.en[last]
+            w.en.truncate(last)
+            w.burst(e)
+        }
+    }
+}
+
+/// Hurt one enemy. `(dx, dz)` is the way the blow travels and `push` how hard. True if it killed.
+pub fn World.strike(mut w: World, i: u64, dmg: f32, dx: f32, dz: f32, push: f32, arm: u64) -> bool {
+    let e = w.en[i]
+    if e.dying > 0.0 { return false }
+    let hit = dmg * w.power()
+    if arm < 4 { w.dealt[arm] += hit.min(e.hp.max(0.0)) }
+    e.hp -= hit
+    let m = E_MASS[e.kind.to_u64()]
+    e.flash = 1.0
+    e.sx = dx
+    e.sz = dz
+    e.sv = clampf(e.sv + 5.0 + push * 0.35 / m.sqrt(), -16.0, 16.0)
+    if e.hp <= 0.0 {
+        // Hold its shape for a beat, over-bright, before it goes.
+        e.dying = w.rng.span(0.025, 0.075)
+        if e.kind == BOSS { e.dying = 2.6 }
+        e.kx = dx * push
+        e.kz = dz * push
+        w.en[i] = e
+        return true
+    }
+    e.kx += dx * push / m
+    e.kz += dz * push / m
+    w.en[i] = e
+    if e.kind != BOSS || w.rng.f() < 0.3 {
+        w.bleed(e.x + dx * e.r * 0.5, 0.5 + e.r * 0.5, e.z + dz * e.r * 0.5, dx, dz, push, if hit > 30.0 { 4 } else { 2 })
+        w.cue(1, e.x, 0.35, 0.9 + w.rng.f() * 0.3)
+    }
+    false
+}
+
+/// An enemy comes apart along the blow that killed it.
+fn World.burst(mut w: World, e: Enemy) {
+    w.kills += 1
+    w.heat += 1.0
+    let push = hyp(e.kx, e.kz).max(4.0)
+    let dx = e.kx / push
+    let dz = e.kz / push
+    let big = e.kind == HULK || e.kind == CLUSTER
+    let size = e.r / 0.56
+    w.shatter(e.x, e.z, e.r, dx, dz, push, size)
+    let glow = 2.4 + size * 1.5
+    w.flash(e.x, e.z, glow, 1.5 + size * 0.5, 1.0, 0.36, 0.1, 0.22 + 0.08 * size)
+    w.stamp(e.x + dx * 0.4, e.z + dz * 0.4, e.r * 1.7, 0.9, dx, dz)
+    // The shove that makes a crowd ripple, and the rupture upgrade that makes it cascade.
+    let rupt = w.gifts[6].to_f32()
+    w.ripples.push(Ripple {
+        x: e.x, z: e.z, wait: 0.05, r: e.r + 1.5 + rupt * 0.35, push: 3.0 + size * 2.0
+        dmg: rupt * (4.0 + e.top * 0.16) / w.power()
+    })
+    w.cue(if big { 3 } else { 2 }, e.x, if big { 0.9 } else { 0.6 }, w.rng.span(0.85, 1.15) / size.sqrt())
+    if big {
+        w.jolt(0.12)
+        w.punch(0.5)
+        w.hitch(0.03)
+    }
+    if e.kind == CLUSTER {
+        for j in 0..4 {
+            let a = j.to_f32() * TAU / 4.0 + e.seed
+            let x = e.x + a.cos() * 0.7
+            let z = e.z + a.sin() * 0.7
+            if w.add(MOTE, x, z, 0.6) {
+                let q = w.en.len() - 1
+                w.en[q].kx = a.cos() * 9.0 + dx * 5.0
+                w.en[q].kz = a.sin() * 9.0 + dz * 5.0
+            }
+        }
+    }
+    if e.kind == BOSS {
+        w.boss_falls(e)
+    } else {
+        w.drop_gem(e.x, e.z, E_XP[e.kind.to_u64()], dx, dz)
+    }
+}
+
+/// Pass each shove on once its moment comes.
+pub fn World.ripple(mut w: World, dt: f32) {
+    let i: u64 = 0
+    while i < w.ripples.len() {
+        let r = w.ripples[i]
+        r.wait -= dt
+        if r.wait > 0.0 {
+            w.ripples[i] = r
+            i += 1
+            continue
+        }
+        let last = w.ripples.len() - 1
+        w.ripples[i] = w.ripples[last]
+        w.ripples.truncate(last)
+        w.gather(r.x, r.z, r.r)
+        for q in 0..w.near.len() {
+            let id = w.near[q].to_u64()
+            let e = w.en[id]
+            let gx = e.x - r.x
+            let gz = e.z - r.z
+            let g = hyp(gx, gz).max(0.05)
+            let by = sat(1.2 - g / (r.r + e.r)) * r.push
+            if r.dmg > 0.0 {
+                w.strike(id, r.dmg, gx / g, gz / g, by, 9)
+            } else if e.kind != BOSS {
+                let m = E_MASS[e.kind.to_u64()]
+                e.kx += gx / g * by / m
+                e.kz += gz / g * by / m
+                e.sx = gx / g
+                e.sz = gz / g
+                e.sv = clampf(e.sv + by * 0.8, -12.0, 12.0)
+                e.flash = e.flash.max(0.18)
+                w.en[id] = e
+            }
+        }
+    }
+}

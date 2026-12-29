@@ -1,0 +1,48 @@
+/// Small numeric helpers and a deterministic random stream.
+namespace vitriol
+
+pub const TAU: f32 = 6.2831853
+
+@inline
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+@inline
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { x.max(lo).min(hi) }
+@inline
+pub fn sat(x: f32) -> f32 { x.max(0.0).min(1.0) }
+@inline
+pub fn hyp(x: f32, z: f32) -> f32 { (x * x + z * z).sqrt() }
+/// Frame-rate independent approach factor.
+@inline
+pub fn ease(rate: f32, dt: f32) -> f32 { 1.0 - (0.0 - rate * dt).exp() }
+/// Wrap an angle to half a turn either way.
+pub fn wrap_pi(a: f32) -> f32 { a - TAU * ((a / TAU) + 0.5).floor() }
+
+@inline
+@overflow(wrap)
+pub fn hash(x: u32) -> u32 {
+    let s: u32 = x * 747796405 + 2891336453
+    let v: u32 = ((s >> ((s >> 28) + 4)) ^ s) * 277803737
+    (v >> 22) ^ v
+}
+
+@derive(Copy)
+pub struct Rng { s: u32 }
+
+pub fn Rng.of(seed: u32) -> Rng { Rng { s: hash(seed ^ 1779033703) } }
+@inline
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u32 {
+    r.s = r.s * 1664525 + 1013904223
+    let s = r.s
+    ((s >> 15) ^ s) * 2246822519
+}
+/// Uniform in `[0, 1)`.
+@inline
+pub fn Rng.f(mut r: Rng) -> f32 { (r.next() >> 8).to_f32() * 0.000000059604645 }
+@inline
+pub fn Rng.span(mut r: Rng, a: f32, b: f32) -> f32 { a + (b - a) * r.f() }
+/// Uniform in `[-1, 1)`.
+@inline
+pub fn Rng.s(mut r: Rng) -> f32 { r.f() * 2.0 - 1.0 }
+@inline
+pub fn Rng.pick(mut r: Rng, n: u32) -> u32 { (r.next() >> 7) % n }

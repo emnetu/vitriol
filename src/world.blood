@@ -1,0 +1,292 @@
+/// The state of one run, and the tables that shape it.
+namespace vitriol
+
+pub fn version() -> u32 { 1 }
+
+/// Where the player may walk, in metres from the middle.
+pub const ARENA: f32 = 62.0
+pub const CELL: f32 = 2.0
+pub const GRID: u64 = 128
+pub const MAX_EN: u64 = 2100
+pub const MAX_SHOTS: u64 = 700
+pub const MAX_ORBS: u64 = 420
+pub const MAX_GEMS: u64 = 900
+pub const MAX_BOLTS: u64 = 260
+pub const MAX_FLASH: u64 = 300
+pub const MAX_STAMPS: u64 = 2400
+pub const RUN: f32 = 600.0
+
+pub const DART: u32 = 0
+pub const HULK: u32 = 1
+pub const SPIT: u32 = 2
+pub const CLUSTER: u32 = 3
+pub const MOTE: u32 = 4
+pub const BOSS: u32 = 5
+/// By enemy kind: radius, speed, health, touch damage, mass, energy.
+pub const E_R: [f32; 6] = [0.56, 1.35, 0.78, 1.05, 0.4, 4.6]
+pub const E_SPEED: [f32; 6] = [4.4, 2.1, 3.1, 2.7, 5.3, 3.0]
+pub const E_HP: [f32; 6] = [10.0, 95.0, 26.0, 46.0, 7.0, 26000.0]
+pub const E_DMG: [f32; 6] = [6.0, 17.0, 8.0, 11.0, 4.0, 30.0]
+pub const E_MASS: [f32; 6] = [1.0, 7.0, 2.0, 3.2, 0.6, 400.0]
+pub const E_XP: [f32; 6] = [1.0, 9.0, 3.0, 4.0, 1.0, 0.0]
+
+pub const TITLE: u32 = 0
+pub const PLAY: u32 = 1
+pub const LEVEL: u32 = 2
+pub const DEAD: u32 = 3
+pub const WON: u32 = 4
+
+@derive(Copy)
+pub struct Enemy {
+    x: f32, z: f32, vx: f32, vz: f32
+    /// Knockback, which fades on its own.
+    kx: f32, kz: f32
+    r: f32, hp: f32, top: f32, yaw: f32
+    kind: u32, seed: f32
+    /// White-hot after a hit, 1 to 0.
+    flash: f32
+    /// Glow before an attack, 0 to 1.
+    charge: f32
+    /// Rising out of the ground, 0 to 1.
+    grow: f32
+    /// Counts down to the burst once health is gone.
+    dying: f32
+    /// Squash spring along `(sx, sz)`.
+    sx: f32, sz: f32, sq: f32, sv: f32
+    cool: f32, touch: f32, cut: f32
+    /// The last chain arc that touched this one.
+    mark: u32
+}
+
+@derive(Copy)
+pub struct Shot { x: f32, z: f32, vx: f32, vz: f32, life: f32, dmg: f32, pierce: u32, last: f32 }
+@derive(Copy)
+pub struct Orb { x: f32, z: f32, vx: f32, vz: f32, life: f32, r: f32 }
+@derive(Copy)
+pub struct Gem { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, value: f32, pull: f32, seed: f32 }
+@derive(Copy)
+pub struct Bolt { x0: f32, z0: f32, x1: f32, z1: f32, age: f32, life: f32, seed: f32, width: f32 }
+@derive(Copy)
+pub struct Chain { x: f32, z: f32, left: u32, wait: f32, dmg: f32, mark: u32, width: f32 }
+/// A blast: thrown, then it gathers, then its front sweeps outward.
+@derive(Copy)
+pub struct Nova { x0: f32, z0: f32, x: f32, z: f32, t: f32, stage: u32, r: f32, front: f32, dmg: f32, killed: u32, echo: u32 }
+/// A light that flares and dies.
+@derive(Copy)
+pub struct Flash { x: f32, z: f32, r: f32, power: f32, cr: f32, cg: f32, cb: f32, age: f32, life: f32 }
+/// A shove passed on to the neighbours of something that burst.
+@derive(Copy)
+pub struct Ripple { x: f32, z: f32, wait: f32, r: f32, push: f32, dmg: f32 }
+/// A visible ring of bent light.
+@derive(Copy)
+pub struct Ring { x: f32, z: f32, r: f32, speed: f32, power: f32, age: f32, life: f32 }
+@derive(Copy)
+pub struct Frag {
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32
+    size: f32, ang: f32, spin: f32, seed: f32, heat: f32, life: f32
+}
+
+pub struct Cam {
+    x: f32, z: f32, dist: f32, zoom: f32
+    punch: f32, punch_v: f32, trauma: f32
+    ox: f32, oy: f32, roll: f32
+}
+
+pub struct World {
+    rng: Rng
+    phase: u32
+    /// Run clock, the clock effects animate on, and the wall clock.
+    t: f32, ft: f32, rt: f32
+    px: f32, pz: f32, pvx: f32, pvz: f32, face: f32
+    hp: f32, hurt: f32, safe: f32, regen: f32, fallen: f32
+    level: u32, xp: f32, need: f32, owed: u32, kills: u32
+    arms: [u32; 4]
+    gifts: [u32; 7]
+    offer: [u32; 3]
+    extra: f32
+    dealt: [f32; 4]
+    cools: [f32; 4]
+    spin: f32
+    marks: u32
+    en: Vec<Enemy>
+    boss: i32, boss_t: f32, boss_step: u32, boss_n: u32, won_t: f32
+    head: Vec<u32>, order: Vec<u32>, cell: Vec<u32>, near: Vec<u32>
+    shots: Vec<Shot>, orbs: Vec<Orb>, gems: Vec<Gem>, bolts: Vec<Bolt>, chains: Vec<Chain>
+    novas: Vec<Nova>, flashes: Vec<Flash>, ripples: Vec<Ripple>, rings: Vec<Ring>
+    shards: Vec<Frag>, drops: Vec<Frag>, embers: Vec<Frag>
+    shard_at: u64, drop_at: u64, ember_at: u64
+    /// Share of the fragment limits in use, set by the quality governor.
+    budget: f32
+    stamps: Vec<f32>
+    cues: Vec<f32>
+    cue_n: [u32; 24]
+    /// Kills in the last moment, for combos and the mix.
+    heat: f32
+    pick_n: f32
+    cam: Cam
+    stop: f32, slow: f32, slow_to: f32, scale: f32, rest: f32
+    gentle: bool, bot: bool
+    spawn_acc: f32, surge: u32, stress: u32
+}
+
+pub const MAX_SHARDS: u64 = 8000
+pub const MAX_DROPS: u64 = 9000
+pub const MAX_EMBERS: u64 = 3000
+
+pub fn World.new(seed: u32) -> World {
+    let w = World {
+        rng: Rng.of(seed), phase: TITLE, t: 0.0, ft: 0.0, rt: 0.0
+        px: 0.0, pz: 0.0, pvx: 0.0, pvz: 0.0, face: 0.0
+        hp: 100.0, hurt: 0.0, safe: 0.0, regen: 0.0, fallen: 0.0
+        level: 1, xp: 0.0, need: 5.0, owed: 0, kills: 0
+        arms: [1, 0, 0, 0], gifts: [0; 7], offer: [0; 3], extra: 0.0, dealt: [0.0; 4], cools: [0.0; 4]
+        spin: 0.0, marks: 0
+        en: Vec.with_capacity<Enemy>(MAX_EN)
+        boss: -1, boss_t: 0.0, boss_step: 0, boss_n: 0, won_t: 0.0
+        head: Vec.filled<u32>(GRID * GRID + 1, 0), order: Vec.filled<u32>(MAX_EN + 8, 0)
+        cell: Vec.filled<u32>(MAX_EN + 8, 0), near: Vec.with_capacity<u32>(MAX_EN)
+        shots: Vec.with_capacity<Shot>(MAX_SHOTS), orbs: Vec.with_capacity<Orb>(MAX_ORBS)
+        gems: Vec.with_capacity<Gem>(MAX_GEMS), bolts: Vec.with_capacity<Bolt>(MAX_BOLTS)
+        chains: Vec.with_capacity<Chain>(16), novas: Vec.with_capacity<Nova>(24)
+        flashes: Vec.with_capacity<Flash>(MAX_FLASH), ripples: Vec.with_capacity<Ripple>(MAX_EN)
+        rings: Vec.with_capacity<Ring>(16)
+        shards: Vec.with_capacity<Frag>(MAX_SHARDS), drops: Vec.with_capacity<Frag>(MAX_DROPS)
+        embers: Vec.with_capacity<Frag>(MAX_EMBERS)
+        shard_at: 0, drop_at: 0, ember_at: 0, budget: 1.0
+        stamps: Vec.with_capacity<f32>(MAX_STAMPS * 6), cues: Vec.with_capacity<f32>(256), cue_n: [0; 24]
+        heat: 0.0, pick_n: 0.0
+        cam: Cam { x: 0.0, z: 0.0, dist: 34.0, zoom: 1.0, punch: 0.0, punch_v: 0.0, trauma: 0.0, ox: 0.0, oy: 0.0, roll: 0.0 }
+        stop: 0.0, slow: 0.0, slow_to: 1.0, scale: 1.0, rest: 0.0
+        gentle: false, bot: false, spawn_acc: 0.0, surge: 0, stress: 0
+    }
+    w
+}
+
+/// Start over, keeping every buffer.
+pub fn World.begin(mut w: World, seed: u32) {
+    w.rng = Rng.of(seed)
+    w.phase = PLAY
+    w.t = 0.0
+    w.px = 0.0
+    w.pz = 0.0
+    w.pvx = 0.0
+    w.pvz = 0.0
+    w.level = 1
+    w.xp = 0.0
+    w.need = need_for(1)
+    w.owed = 0
+    w.kills = 0
+    w.arms = [1, 0, 0, 0]
+    w.gifts = [0; 7]
+    w.extra = 0.0
+    w.dealt = [0.0; 4]
+    w.cools = [0.3, 0.0, 0.5, 1.0]
+    w.hp = w.top_hp()
+    w.hurt = 0.0
+    w.safe = 1.0
+    w.fallen = 0.0
+    w.boss = -1
+    w.boss_t = 0.0
+    w.boss_step = 0
+    w.boss_n = 0
+    w.won_t = 0.0
+    w.en.clear()
+    w.shots.clear()
+    w.orbs.clear()
+    w.gems.clear()
+    w.bolts.clear()
+    w.chains.clear()
+    w.novas.clear()
+    w.flashes.clear()
+    w.ripples.clear()
+    w.rings.clear()
+    w.shards.clear()
+    w.drops.clear()
+    w.embers.clear()
+    w.heat = 0.0
+    w.stop = 0.0
+    w.slow = 0.0
+    w.scale = 1.0
+    w.rest = 0.0
+    w.spawn_acc = 0.0
+    w.surge = 0
+    w.stress = 0
+    w.cam.x = 0.0
+    w.cam.z = 0.0
+    w.cam.dist = 26.0
+    w.cam.trauma = 0.0
+}
+
+// ---- what the upgrades add up to
+
+pub fn World.top_hp(w: World) -> f32 { 100.0 + 30.0 * w.gifts[5].to_f32() }
+pub fn World.speed(w: World) -> f32 { 7.4 * (1.0 + 0.12 * w.gifts[0].to_f32()) }
+pub fn World.reach(w: World) -> f32 { 3.4 * (1.0 + 0.5 * w.gifts[1].to_f32()) }
+pub fn World.area(w: World) -> f32 { 1.0 + 0.16 * w.gifts[2].to_f32() }
+pub fn World.power(w: World) -> f32 { (1.0 + 0.25 * w.gifts[3].to_f32()) * (1.0 + w.extra) }
+pub fn World.haste(w: World) -> f32 { 1.0 + 0.16 * w.gifts[4].to_f32() }
+
+// ---- the grid
+
+@inline
+fn cell_at(x: f32, z: f32) -> u64 {
+    let i = clampf(x * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    let j = clampf(z * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    j * GRID + i
+}
+
+/// Counting sort of every enemy into cells. The boss is too big for a cell and is kept aside.
+pub fn World.index(mut w: World) {
+    let n = w.en.len()
+    let cells = GRID * GRID
+    for c in 0..cells + 1 { w.head[c] = 0 }
+    w.boss = -1
+    for i in 0..n {
+        let c = cell_at(w.en[i].x, w.en[i].z)
+        if w.en[i].kind == BOSS {
+            w.boss = i.to_i32()
+            w.cell[i] = 4294967295
+            continue
+        }
+        w.cell[i] = c.to_u32()
+        w.head[c] += 1
+    }
+    let sum: u32 = 0
+    for c in 0..cells + 1 {
+        sum += w.head[c]
+        w.head[c] = sum
+    }
+    for i in 0..n {
+        if w.cell[i] == 4294967295 { continue }
+        let c = w.cell[i].to_u64()
+        w.head[c] -= 1
+        w.order[w.head[c].to_u64()] = i.to_u32()
+    }
+}
+
+/// Fill `w.near` with every living enemy whose body touches the circle.
+pub fn World.gather(mut w: World, x: f32, z: f32, r: f32) {
+    w.near.clear()
+    let far = r + 1.4
+    let i0 = clampf((x - far) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    let i1 = clampf((x + far) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    let j0 = clampf((z - far) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    let j1 = clampf((z + far) * 0.5 + 64.0, 0.0, 127.0).to_u64()
+    for j in j0..=j1 {
+        let a = w.head[j * GRID + i0].to_u64()
+        let b = w.head[j * GRID + i1 + 1].to_u64()
+        for k in a..b {
+            let id = w.order[k]
+            let e = w.en[id.to_u64()]
+            let dx = e.x - x
+            let dz = e.z - z
+            let s = r + e.r
+            if dx * dx + dz * dz < s * s && e.dying == 0.0 { w.near.push(id) }
+        }
+    }
+    if w.boss >= 0 {
+        let k = w.boss.to_u64()
+        let e = w.en[k]
+        if hyp(e.x - x, e.z - z) < r + e.r && e.dying == 0.0 { w.near.push(k.to_u32()) }
+    }
+}
