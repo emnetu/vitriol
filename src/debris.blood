@@ -53,7 +53,7 @@ fn World.piece(mut w: World, x: f32, z: f32, r: f32, dx: f32, dz: f32, go: f32, 
     let f = Frag {
         x: x + cx * q, y: w.rng.span(0.35, 1.25) * r, z: z + cz * q
         vx: dx * along + cx * out, vy: up, vz: dz * along + cz * out
-        size, ang: a, spin: w.rng.s() * turn, seed: w.rng.f(), heat: hot, life: w.rng.span(2.6, 4.6), kind
+        size, ang: a, spin: w.rng.s() * turn, seed: w.rng.f(), heat: hot, life: w.rng.span(1.5, 2.8), kind
     }
     w.put_shard(f)
 }
@@ -66,13 +66,13 @@ pub fn World.shatter(mut w: World, x: f32, z: f32, r: f32, dx: f32, dz: f32, pus
     w.rush += 1.0
     let hero: u32 = if w.rush < 9.0 { 6 } else if w.rush < 26.0 { 3 } else { 1 }
     for i in 0..hero {
-        let s = r * w.rng.span(0.36, 0.6)
-        w.piece(x, z, r, dx, dz, go * 0.72, s, if i % 3 == 2 { 1.0 } else { 0.0 }, 1.0, 11.0)
+        let s = r * w.rng.span(0.4, 0.68)
+        w.piece(x, z, r, dx, dz, go * 1.15, s, if i % 3 == 2 { 1.0 } else { 0.0 }, 1.0, 11.0)
     }
-    let mid = ((7.0 + 5.0 * (size - 0.4)) * room).to_u32()
+    let mid = ((5.0 + 4.0 * (size - 0.4)) * room).to_u32()
     for _i in 0..mid {
         let s = w.rng.f()
-        w.piece(x, z, r, dx, dz, go, 0.08 + 0.17 * s * s, if s > 0.5 { 1.0 } else { 3.0 }, w.rng.span(0.5, 1.0), 20.0)
+        w.piece(x, z, r, dx, dz, go * 1.3, 0.1 + 0.2 * s * s, if s > 0.5 { 1.0 } else { 3.0 }, w.rng.span(0.5, 1.0), 20.0)
     }
     let thin = ((5.0 + 3.0 * (size - 0.4)) * room).to_u32()
     for _i in 0..thin { w.piece(x, z, r, dx, dz, go * 1.25, w.rng.span(0.1, 0.3) * (0.8 + size * 0.2), 2.0, w.rng.span(0.3, 0.9), 26.0) }

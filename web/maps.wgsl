@@ -8,7 +8,7 @@ struct Lamp { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 }
 // Only what is about to happen gives light: a wind-up, a death.
 @vertex fn lamp_body(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f) -> Lamp {
-  let q = corner(i); let k = c.y * 0.5 + c.w * 0.5;
+  let q = corner(i); let k = c.y * 0.5 + c.w * 0.5 + select(0.0, 0.6, b.z > 4.5);
   return Lamp(on_map(a.xy + q * a.z * 2.8 * step(0.01, k)), q, vec3f(1.0, 0.36, 0.1) * k * c.z);
 }
 @vertex fn lamp_orb(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Lamp {
@@ -46,11 +46,11 @@ struct Spot { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let dir = select(vec2f(1.0, 0.0), b / max(l, 0.001), l > 0.01);
   let p = a.xy + (dir * (q.x * (1.0 + l * mix(0.25, 1.5, sat(a.z - 0.2))) + l * 0.5) + vec2f(-dir.y, dir.x) * q.y * (1.0 - 0.3 * l)) * a.z * 1.15;
   let n = p / FLOOR * 2.0;
-  return Spot(vec4f(n.x, -n.y, 0.0, 1.0), q, vec4f(min(0.81 + a.z * 0.13, 0.94), a.w, h21(a.xy), l));
+  return Spot(vec4f(n.x, -n.y, 0.0, 1.0), q, vec4f(min(0.8 + a.z * 0.15, 0.96), a.w, h21(a.xy), l));
 }
 // A splash. Small drops land as beads; big ones throw fingers, longest the way they were going.
 @fragment fn stain_paint(v: Spot) -> @location(0) vec4f {
-  let s = v.k.z * 90.0; let big = smoothstep(0.835, 0.93, v.k.x);
+  let s = v.k.z * 90.0; let big = smoothstep(0.83, 0.94, v.k.x);
   var q = v.uv; q.x += 0.14 * v.k.w;
   let d = length(q); let a = atan2(q.y, q.x);
   let lobe = 0.5 + 0.5 * sin(a * 2.0 + s) * sin(a * 3.0 - s * 1.7) + 0.22 * sin(a * 7.0 + s * 2.3) + 0.12 * sin(a * 13.0 - s * 3.1);

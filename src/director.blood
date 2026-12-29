@@ -309,7 +309,7 @@ fn World.boss_comes(mut w: World) {
     let (x, z) = (w.px, clampf(w.pz - 17.0, -70.0, 70.0))
     w.add(BOSS, x, z, 0.02)
     // Its arrival clears a space.
-    w.ripples.push(Ripple { x, z, wait: 0.4, r: 13.0, push: 40.0, dmg: 0.0 })
+    w.ripples.push(Ripple { x, z, wait: 0.4, r: 19.0, push: 70.0, dmg: 0.0 })
     w.rings.push(Ring { x, z, r: 0.5, speed: 30.0, power: 1.0, age: 0.0, life: 0.7 })
     w.quarry(x, z, 9.0)
     w.jolt(1.0)

@@ -125,9 +125,9 @@ fn World.walk(mut w: World, dt: f32, ix: f32, iz: f32) {
         let e = w.en[i]
         if e.kind != BOSS || e.dying > 0.0 { continue }
         let d = hyp(w.px - e.x, w.pz - e.z).max(0.01)
-        if d < e.r * 0.8 {
-            w.px = e.x + (w.px - e.x) / d * e.r * 0.8
-            w.pz = e.z + (w.pz - e.z) / d * e.r * 0.8
+        if d < e.r * 0.95 {
+            w.px = e.x + (w.px - e.x) / d * e.r * 0.95
+            w.pz = e.z + (w.pz - e.z) / d * e.r * 0.95
         }
     }
     let r = hyp(w.px, w.pz)

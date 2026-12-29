@@ -254,7 +254,6 @@ class Gpu {
     solid(P.needle, MESH.gem, this.bitB, at[SHOT], n[SHOT]);
     p.setPipeline(P.ground); p.draw(4);
     quads(p, P.nova, NOVA);
-    p.setPipeline(P.mark); p.draw(4);
     if (n[DROP]) { p.setPipeline(P.fluid); p.draw(3); }
     quads(p, P.trail, BLADE, 36); quads(p, P.shot, SHOT); quads(p, P.puff, PUFF); quads(p, P.seed, NOVA);
     quads(p, P.bolt, BOLT, 32); quads(p, P.spark, EMBER);
@@ -264,6 +263,8 @@ class Gpu {
     solid(P.figure, MESH.figure, this.bitB, 0, alive);
     p.setViewport(0, 0, this.w, this.h, 0.02, 0.04);
     solid(P.hull, MESH.figure, this.bitB, 0, alive);
+    p.setViewport(0, 0, this.w, this.h, 0.04, 0.06);
+    p.setPipeline(P.mark); p.draw(4);
     p.setViewport(0, 0, this.w, this.h, 0, 1);
     p.end();
 

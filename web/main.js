@@ -6,10 +6,10 @@ const show = (el, on) => { el.hidden = !on; };
 const icon = (d) => `<svg viewBox="0 0 32 32" aria-hidden="true">${d}</svg>`;
 // Numbers here describe the tables in src/arsenal.blood and src/world.blood.
 const CARDS = [
-  { name: 'Needles', art: '<path d="M2 23 21 2l2 2ZM5 29 28 7l2 2ZM16 28 30 17l1 2Z"/>', arm: 1, text: ['A stream of glass at the nearest body.', 'Two needles at a time.', 'Three needles, faster, each through a second body.', 'Four needles in a storm, each through two more.'] },
-  { name: 'Halo', art: '<path d="M4 17A12.5 12.5 0 0 1 24 6 13 13 0 0 0 9 9 12 12 0 0 0 4 17ZM28 15A12.5 12.5 0 0 1 8 26a13 13 0 0 0 15-3 12 12 0 0 0 5-8Z"/><circle cx="16" cy="16" r="2.2"/>', arm: 1, text: ['Two crescents circle you and cut.', 'A third crescent, with a deeper cut.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
-  { name: 'Arc', art: '<path d="M2 6 15 11l-3 5 12-1-4 6 11 7-15-5 3-5-12 1 4-6Z"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'Leaps through thirteen.', 'Leaps through twenty, more often.', 'Two arcs at once, twenty-eight leaps each.'] },
-  { name: 'Collapse', art: '<circle cx="16" cy="16" r="5"/><path d="M14.5 1h3L16 9ZM14.5 31h3L16 23ZM1 14.5v3L9 16ZM31 14.5v3L23 16ZM4.3 6.4l2.1-2.1L11 11ZM27.7 6.4l-2.1-2.1L21 11ZM4.3 25.6l2.1 2.1L11 21ZM27.7 25.6l-2.1 2.1L21 21Z"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'A wider, harder blast.', 'Two at a time.', 'Three at a time, and wider still.'] },
+  { name: 'Needles', art: '<path d="M2 23 21 2l2 2ZM5 29 28 7l2 2ZM16 28 30 17l1 2Z"/>', arm: 1, text: ['A stream of glass at the nearest body.', 'Throws two needles at a time.', 'Three needles, thrown faster. Each goes through a second body.', 'A storm of four needles. Each goes through two more bodies.'] },
+  { name: 'Halo', art: '<path d="M4 17A12.5 12.5 0 0 1 24 6 13 13 0 0 0 9 9 12 12 0 0 0 4 17ZM28 15A12.5 12.5 0 0 1 8 26a13 13 0 0 0 15-3 12 12 0 0 0 5-8Z"/><circle cx="16" cy="16" r="2.2"/>', arm: 1, text: ['Two crescents circle you and cut.', 'A third crescent circles you, and all cut deeper.', 'Five crescents, turning faster.', 'A second ring of seven, turning the other way.'] },
+  { name: 'Arc', art: '<path d="M2 6 15 11l-3 5 12-1-4 6 11 7-15-5 3-5-12 1 4-6Z"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'The arc leaps through thirteen bodies.', 'The arc strikes more often and leaps through twenty bodies.', 'Two arcs at once, twenty-eight leaps each.'] },
+  { name: 'Collapse', art: '<circle cx="16" cy="16" r="5"/><path d="M14.5 1h3L16 9ZM14.5 31h3L16 23ZM1 14.5v3L9 16ZM31 14.5v3L23 16ZM4.3 6.4l2.1-2.1L11 11ZM27.7 6.4l-2.1-2.1L21 11ZM4.3 25.6l2.1 2.1L11 21ZM27.7 25.6l-2.1 2.1L21 21Z"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'The collapse is wider and hits harder.', 'Opens two collapses at a time.', 'Opens three collapses at a time, wider still.'] },
   { name: 'Quickness', art: '<path d="M3 5 15 16 3 27l5-11ZM15 5l13 11-13 11 5-11Z"/>', text: 'Move 12% faster.' },
   { name: 'Reach', art: '<path d="M16 9l5 7-5 7-5-7ZM16 1l2 3-2 3-2-3ZM16 25l2 3-2 3-2-3ZM4 13l2 3-2 3-2-3ZM28 13l2 3-2 3-2-3Z"/>', text: 'Draw energy from 40% further away.' },
   { name: 'Breadth', art: '<circle cx="16" cy="16" r="3.5"/><path d="M16 7.5a8.5 8.5 0 0 1 0 17 9.5 9.5 0 0 0 0-17ZM16 7.5a8.5 8.5 0 0 0 0 17 9.5 9.5 0 0 1 0-17ZM17 1.5a14.5 14.5 0 0 1 0 29 17 17 0 0 0 0-29ZM15 1.5a14.5 14.5 0 0 0 0 29 17 17 0 0 1 0-29Z"/>', text: 'Blades, arcs and blasts cover 12% more ground.' },
@@ -64,7 +64,7 @@ async function start() {
     $('#cards').innerHTML = [s.offer0, s.offer1, s.offer2].map((id, i) => {
       const c = CARDS[id], have = id < 4 ? s[['needle', 'halo', 'arc', 'nova'][id]] : id < 11 ? s[['speed', 'reach', 'area', 'power', 'haste', 'vigor', 'volatile'][id - 4]] : 0;
       const max = id < 4 ? ARM_MAX : id < 11 ? GIFT_MAX : 0;
-      return `<button class="card${id < 4 ? '' : ' gift'}" data-i="${i}">${icon(c.art)}<strong>${c.name}</strong><p>${Array.isArray(c.text) ? c.text[have] : c.text}</p>${max ? pips(have, max, true) : ''}<kbd>${i + 1}</kbd></button>`;
+      return `<button class="card${id < 4 ? '' : ' gift'}" data-i="${i}">${icon(c.art)}<small>${id < 4 ? (have ? 'Weapon' : 'New weapon') : id < 11 ? 'Passive' : 'Now'}</small><strong>${c.name}</strong><p>${Array.isArray(c.text) ? c.text[have] : c.text}</p>${max ? pips(have, max, true) : ''}<kbd>${i + 1}</kbd></button>`;
     }).join('');
     pickedAt = performance.now(); select(1, true);
   }

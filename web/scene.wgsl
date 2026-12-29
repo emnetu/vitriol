@@ -148,7 +148,7 @@ fn pose(p: vec3f, k: f32, t: f32, b: Limb) -> vec3f {
 }
 struct Placed { p: vec3f, n: vec3f };
 fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec4f, whole: bool) -> Placed {
-  let t = F.eye.w; let r = a.z;
+  let t = F.eye.w; let r = a.z * select(1.0, 1.22, b.z > 4.5);
   let fwd = vec2f(sin(a.w), cos(a.w)); let right = vec2f(fwd.y, -fwd.x);
   let lb = Limb(min(length(b.xy), 16.0), c.y, 1.0 - d.w, b.w, part);
   var q = pose(pos, b.z, t, lb);
@@ -192,7 +192,9 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
     }
     let wide = 0.035 + 0.16 * sat(fresh); let vein = smoothstep(wide * 2.2, wide * 0.3, d);
     let pulse = 0.9 + 0.1 * sin(t * 3.0 + v.s.x);
-    return vec4f(ember(0.34 + 0.5 * sat(fresh)) + ember((0.95 + 0.5 * sat(fresh)) * pulse) * vein, 1.0);
+    let awake = select(sat(fresh * 1.6), 0.55 + 0.45 * sat(fresh), v.k.x > 4.5);
+    let rim = 0.45 + 0.55 * sat(dot(N, V));
+    return vec4f((ember(mix(0.16, 0.62, awake)) + ember(mix(0.6, 1.3, awake) * pulse) * vein * mix(0.55, 1.0, awake)) * rim, 1.0);
   }
   let near = near_at(v.p.xz).x;
   let up = sat(v.p.y / (0.55 + 0.5 * v.s.w));
@@ -216,12 +218,13 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   if (glass) {
     // Obsidian is smoke-brown where it is thin and the sun is behind it.
     let thin = v.along * v.along;
-    c += F.sunc.rgb * mix(vec3f(0.07, 0.03, 0.014), vec3f(0.05, 0.012, 0.006), step(9.5, v.s.y)) * thin * sun * pow(sat(0.35 - dot(V, F.sun.xyz) * 0.65 + 0.35), 2.0) * 0.8;
+    c += F.sunc.rgb * mix(vec3f(0.07, 0.03, 0.014), vec3f(0.05, 0.012, 0.006), step(9.5, v.s.y)) * thin * sun * pow(sat(0.35 - dot(V, F.sun.xyz) * 0.65 + 0.35), 2.0) * select(0.25, 0.8, v.s.y > 9.5);
+    c += F.sky.rgb * vec3f(0.75, 0.9, 1.15) * pow(1.0 - sat(dot(N, V)), 2.5) * sat(N.y + 0.3) * open * 0.55;
     c += vec3f(1.0, 0.2, 0.03) * (1.0 - v.along) * (v.k.z * 0.8 + v.s.z * 0.7) * 0.6;
   } else {
     // Heat shows only where the body folds: joints, seams, the roots of limbs.
     let fold = pow(sat(1.0 - v.along * 1.25), 1.6);
-    c += ember(0.86 + v.k.z * 0.6 + hurt * 0.25 + 0.06 * sin(t * 4.0 + v.s.x)) * fold * smoothstep(0.12, 0.4, v.q.y) * (0.55 + 0.9 * v.k.z);
+    c += ember(0.86 + v.k.z * 0.6 + hurt * 0.25 + 0.06 * sin(t * 4.0 + v.s.x)) * fold * smoothstep(0.12, 0.4, v.q.y) * (0.22 + 1.2 * v.k.z);
   }
   if (v.s.z > 0.0 || (hurt > 0.3 && v.k.x > 0.5)) {
     let d = fault(v.q, v.s.x) * v.s.w;
@@ -234,6 +237,8 @@ fn place(pos: vec3f, nrm: vec3f, part: f32, a: vec4f, b: vec4f, c: vec4f, d: vec
   let w = v.k.y * v.k.y * mix(1.0, 0.45, F.lit.w);
   let facing = sat(0.25 - dot(N.xz, v.hit) * 1.1);
   c += vec3f(1.0, 0.86, 0.7) * w * facing * (0.008 + 0.22 * pow(1.0 - sat(dot(N, V)), 4.0));
+  // Bodies go dark at the root, and darker still round the figure in white, so it is never lost.
+  c *= mix(0.45, 1.0, smoothstep(0.0, 0.75, v.p.y)) * mix(0.3, 1.0, smoothstep(1.4, 4.6, length(v.p.xz - F.player.xy)));
   return vec4f(min(c, vec3f(9.0)), 1.0);
 }
 
@@ -318,7 +323,7 @@ fn stone_at(p: vec2f, px: f32) -> Stone {
   let shore = r - ARENA - 1.4 + (textureSample(floor_map, rep, p / 23.0).a - 0.5) * 5.0 + rag;
   let sea = smoothstep(-0.12, 0.12, shore);
   let pool = smoothstep(0.52, 0.6, near.y + rag * 0.5);
-  let wet = max(max(smoothstep(0.72, 0.78, st.r + rag * 0.22), pool), sea);
+  let wet = max(max(smoothstep(0.75, 0.85, st.r + rag * 0.1), pool), sea);
   // The stone drinks it: wet for a few seconds, then a stain that takes a minute to go.
   let dried = smoothstep(0.03, 0.5, st.r + rag * 0.35 * step(0.02, st.r)) * (1.0 - wet);
   let t = F.eye.w;
@@ -328,7 +333,8 @@ fn stone_at(p: vec2f, px: f32) -> Stone {
   let sun = sun_at(P, vec3f(0.0, 1.0, 0.0), h21(floor(v.at.xy)));
   let open = 1.0 - near.x * 0.85;
   var m = Stuff(mix(s.base, s.base * vec3f(0.6, 0.47, 0.42), dried * 0.85), 0.035, mix(s.rough, 0.4, dried * 0.6));
-  if (wet > 0.5) { m = Stuff(mix(vec3f(0.0085, 0.0072, 0.0075), vec3f(0.05, 0.0032, 0.003), smoothstep(0.08, 0.5, st.g + rag * 0.45) * (1.0 - pool) * (1.0 - sea)), 0.05, 0.03); }
+  { let w = Stuff(mix(vec3f(0.0085, 0.0072, 0.0075), vec3f(0.05, 0.0032, 0.003), smoothstep(0.08, 0.5, st.g + rag * 0.45) * (1.0 - pool) * (1.0 - sea)), 0.05, 0.03);
+    m = Stuff(mix(m.base, w.base, wet), mix(m.f0, w.f0, wet), mix(m.rough, w.rough, wet)); }
   var c = lit(N, V, P, m, sun, open * (1.0 - 0.5 * s.hole * (1.0 - wet)));
   // The tide hides the far side.
   let haze = smoothstep(ARENA + 2.0, ARENA + 60.0, r);
@@ -371,14 +377,14 @@ fn rock_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
 
 // ---------------------------------------------------------------- pieces that fly
 
-struct Bit { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) k: vec3f };
+struct Bit { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) k: vec3f, @location(3) live: f32 };
 fn axis_turn(v: vec3f, k: vec3f, a: f32) -> vec3f { let c = cos(a); return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c); }
 fn chip_axis(s: f32) -> vec3f { return normalize(vec3f(h11(s) - 0.5, (h11(s + 3.1) - 0.5) * 0.5, h11(s + 7.7) - 0.5) + vec3f(0.001)); }
 fn chip_size(s: f32) -> vec3f { return vec3f(0.8 + h11(s + 1.0) * 0.5, 0.85 + h11(s + 2.0) * 0.4, 0.75 + h11(s + 4.0) * 0.55); }
 @vertex fn chip(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> Bit {
   let s = b.y * 97.0; let k = chip_axis(s); let g = chip_size(s);
-  let p = a.xyz + axis_turn(pos * g, k, b.x) * a.w;
-  return Bit(F.vp * vec4f(p.x, max(p.y, 0.004), p.z, 1.0), p, axis_turn(nrm / g, k, b.x), vec3f(b.z, part.y, b.y));
+  let p = a.xyz + axis_turn(pos * g, k, b.x) * a.w * mix(0.6, 1.0, b.w);
+  return Bit(F.vp * vec4f(p.x, max(p.y, 0.004), p.z, 1.0), p, axis_turn(nrm / g, k, b.x), vec3f(b.z, part.y, b.y), b.w);
 }
 @vertex fn chip_sun(@location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) part: vec2f, @location(3) a: vec4f, @location(4) b: vec4f) -> @builtin(position) vec4f {
   let s = b.y * 97.0;
@@ -394,6 +400,7 @@ fn chip_size(s: f32) -> vec3f { return vec3f(0.8 + h11(s + 1.0) * 0.5, 0.85 + h1
     return vec4f(lit(N, V, v.p, Stuff(vec3f(0.27, 0.255, 0.23) * (0.75 + 0.5 * v.k.z), 0.04, 0.8), sun, open), 1.0);
   }
   var m = GLASS; if (v.k.y > 0.02) { m = Stuff(vec3f(0.02, 0.014, 0.013), 0.06, 0.12); }
+  m = Stuff(mix(vec3f(0.085, 0.074, 0.069), m.base, v.live), mix(0.04, m.f0, v.live), mix(0.75, m.rough, v.live));
   var c = lit(N, V, v.p, m, sun, open);
   // The torn faces were inside a moment ago.
   let h = v.k.x * v.k.x;
@@ -436,10 +443,10 @@ fn figure_look(v: Solid) -> vec3f {
   if (v.k.y > 3.5) { return sky_in(reflect(-V, N), 0.1) * 0.9 + F.sunc.rgb * (0.25 + 0.6 * sat(dot(N, F.sun.xyz))); }
   if (v.k.y > 2.5) { return lit(N, V, v.p, Stuff(vec3f(0.02, 0.019, 0.021), 0.05, 0.35), 1.0, 0.8); }
   let base = vec3f(0.6, 0.575, 0.53) * mix(0.75, 1.0, sat(v.q.y));
-  let sun = mix(0.45, 1.0, sun_at(v.p, N, 0.2));
+  let sun = mix(0.8, 1.0, sun_at(v.p, N, 0.2));
   var c = lit(N, V, v.p, Stuff(base, 0.035, 0.8), sun, mix(0.3, 1.0, v.k.z) * 1.4);
-  c += base * 0.16;
-  return c * mix(vec3f(1.0), vec3f(1.1, 0.22, 0.17), F.player.z * 0.85);
+  c += base * 0.42;
+  return c + vec3f(1.4, 1.3, 1.2) * pow(F.player.z, 5.0);
 }
 @fragment fn figure_paint(v: Solid) -> @location(0) vec4f { return vec4f(figure_look(v), 1.0); }
 // A dark line drawn around you.
@@ -449,10 +456,10 @@ fn figure_look(v: Solid) -> vec3f {
   let n = vec3f(r.x * nrm.x + f.x * nrm.z, nrm.y, r.y * nrm.x + f.y * nrm.z);
   var o = F.vp * vec4f(p, 1.0); let m = F.vp * vec4f(p + n * 0.1, 1.0);
   let d = m.xy / m.w - o.xy / o.w;
-  o = vec4f(o.xy + normalize(d * F.res.xy + vec2f(0.0001)) / F.res.xy * 2.0 * max(F.res.y / 900.0, 0.9) * o.w, o.z + 0.012 * o.w * 0.1, o.w);
+  o = vec4f(o.xy + normalize(d * F.res.xy + vec2f(0.0001)) / F.res.xy * (2.4 + 2.0 * sat(F.player.z * 1.6)) * max(F.res.y / 900.0, 0.9) * o.w, o.z + 0.012 * o.w * 0.1, o.w);
   return o;
 }
-@fragment fn hull_paint() -> @location(0) vec4f { return vec4f(0.006, 0.006, 0.007, 1.0); }
+@fragment fn hull_paint() -> @location(0) vec4f { return vec4f(mix(vec3f(0.006, 0.006, 0.007), vec3f(1.9, 0.03, 0.03), sat(F.player.z * 1.6)), 1.0); }
 
 // ---------------------------------------------------------------- what serves you
 
@@ -474,16 +481,14 @@ fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
   let V = normalize(F.eye.xyz - v.p);
   var N = normalize(cross(dpdy(v.p), dpdx(v.p))); if (dot(N, V) < 0.0) { N = -N; }
   let edge = v.q.z + v.q.x * v.q.x * 0.62;
-  // Forged: a dark spine with the hammer still in it, a ground bevel, and one keen line.
-  let grind = smoothstep(0.1, 0.13, edge + 0.012 * sin(v.q.x * 21.0) + 0.008 * sin(v.q.x * 53.0));
-  let grain_ = 0.86 + 0.14 * sin(v.q.x * 170.0 + 3.0 * sin(v.q.z * 40.0));
-  let ham = vec3f(sin(v.q.x * 17.0 + 2.0 * sin(v.q.z * 23.0)), 0.0, sin(v.q.z * 29.0 + 2.0 * sin(v.q.x * 13.0))) * 0.16 * (1.0 - grind);
-  let M = normalize(N + ham);
+  // A dark spine, a ground bevel that takes the sky, and one keen line.
+  let px = fwidth(edge) + 0.004;
+  let grind = smoothstep(0.1 - px, 0.1 + px, edge);
+  let M = normalize(N + vec3f(0.0, 0.5 * (1.0 - grind), 0.0));
   let H = normalize(V + F.sun.xyz);
-  let sky = sky_in(reflect(-V, M), mix(0.5, 0.15, grind));
-  var c = sky * mix(vec3f(0.1, 0.098, 0.105), vec3f(0.5, 0.52, 0.55) * grain_, grind);
-  c += F.sunc.rgb * pow(sat(dot(M, H)), mix(24.0, 90.0, grind)) * mix(0.25, 1.8, grind);
-  c = mix(c, vec3f(2.0, 1.95, 1.85), smoothstep(0.3, 0.335, edge));
+  var c = sky_in(reflect(-V, M), 0.35) * mix(vec3f(0.07, 0.068, 0.074), vec3f(0.34, 0.355, 0.38) * (0.7 + 1.6 * sat(edge * 2.0)), grind);
+  c += F.sunc.rgb * pow(sat(dot(M, H)), 40.0) * mix(0.1, 1.2, grind);
+  c = mix(c, vec3f(2.2, 2.12, 2.0), smoothstep(0.31 - px, 0.31 + px, edge));
   c += flash_at(v.p.xz) * 0.15 * grind;
   return vec4f(c, 1.0);
 }
@@ -492,7 +497,7 @@ fn blade_at(pos: vec3f, a: vec4f, b: vec4f) -> vec3f {
   let q = vec3f(rot(w) * (pos.xz * 0.5 * s), pos.y * 1.5 * s).xzy;
   let m = vec3f(rot(w) * nrm.xz, nrm.y).xzy;
   let p = a.xyz + q + vec3f(0.0, 0.14 + 0.06 * sin(F.eye.w * 3.0 + b.x * 50.0), 0.0);
-  return Bit(F.vp * vec4f(p, 1.0), p, m, vec3f(b.y, b.z, b.x));
+  return Bit(F.vp * vec4f(p, 1.0), p, m, vec3f(b.y, b.z, b.x), 1.0);
 }
 @fragment fn gem_paint(v: Bit) -> @location(0) vec4f {
   let N = normalize(v.n); let V = normalize(F.eye.xyz - v.p);
@@ -560,7 +565,7 @@ struct Puff { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let N = normalize(F.right.xyz * n2.x + F.up.xyz * n2.y + cross(F.right.xyz, F.up.xyz) * 0.7);
   let wrap = sat(dot(N, F.sun.xyz) * 0.6 + 0.4);
   let day = F.sunc.rgb * wrap * 0.85 + F.sky.rgb * 0.8 + flash_at(v.p.xz) * 0.6;
-  if (v.k.w < 0.5) { let al = d * 0.45; return vec4f(vec3f(0.25, 0.235, 0.212) * day * al, al); }
+  if (v.k.w < 0.5) { let al = d * 0.27; return vec4f(vec3f(0.25, 0.235, 0.212) * day * al, al); }
   if (v.k.w < 1.5) { let al = d * 0.6; return vec4f(vec3f(0.014, 0.011, 0.012) * day * al, al); }
   // Burning oil: soot outside, fire only where it is thick and still being torn.
   let hot = sat(1.3 - age * 2.6) * smoothstep(0.3 + 0.35 * age, 0.95, f.r + 0.22 * n2.x * n2.y);
@@ -587,11 +592,11 @@ fn streak(p: vec3f, vel: vec3f, q: vec2f, long: f32, wide: f32) -> vec3f {
 }
 @vertex fn shot(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
-  let p = streak(a.xyz - b.xyz * 0.036, b.xyz, q, 1.35, 0.07);
+  let p = streak(a.xyz - b.xyz * 0.058, b.xyz, q, 2.1, 0.085);
   return Ray(F.vp * vec4f(p, 1.0), q, vec4f(0.95, 0.97, 1.0, 1.0));
 }
 @fragment fn shot_paint(v: Ray) -> @location(0) vec4f {
-  let a = pow(sat(v.uv.x * 0.5 + 0.5), 1.6) * sat((1.0 - abs(v.uv.y)) * 1.6) * 0.42; return vec4f(v.k.rgb, 1.0) * a;
+  let a = pow(sat(v.uv.x * 0.5 + 0.5), 1.6) * sat((1.0 - abs(v.uv.y)) * 1.6) * 0.6; return vec4f(v.k.rgb, 1.0) * a;
 }
 
 struct Arc { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) k: f32 };
@@ -610,7 +615,7 @@ struct Arc { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) 
   let asp = F.res.x / F.res.y;
   var u = (q.xy / q.w - clip.xy / clip.w) * vec2f(asp, 1.0);
   u = normalize(u + vec2f(0.00001));
-  let wide = b.z * 0.3;
+  let wide = b.z * 0.42 * mix(1.0, 0.35, s) * (0.65 + 0.7 * h11(j * 3.3 + b.y));
   let off = vec2f(-u.y / asp, u.x) * side * wide / clip.w * 2.99;
   return Arc(clip + vec4f(off * clip.w, 0.0, 0.0), vec2f(s, side), b.x);
 }
@@ -644,15 +649,16 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   return Pool(F.vp * vec4f(p, 1.0), q, p, vec4f(b.xyz, a.w), a.x + a.z);
 }
 @fragment fn nova_paint(v: Pool) -> @location(0) vec4f {
-  let d = length(v.uv); let a = atan2(v.uv.y, v.uv.x);
+  let d = length(v.uv); let a = atan2(v.uv.y, v.uv.x); let px = fwidth(d);
   if (v.k.x < 1.5) {
     // Light goes first, then dust, dragged round and in.
     let k = v.k.y; let swirl = a + log(d + 0.03) * 2.3 + F.eye.w * 9.0;
     let f = textureSampleLevel(floor_map, rep, vec2f(swirl / TAU * 3.0, log(d + 0.03) * 0.35 + F.eye.w * 1.9), 0.0);
     let dust = smoothstep(0.5, 0.78, f.a) * smoothstep(1.0, 0.5, d) * smoothstep(0.02, 0.2, d) * k;
     let dark = smoothstep(1.0, 0.15, d) * (0.25 + 0.5 * k) * sat(k * 5.0);
-    let al = max(dark, dust * 0.6);
-    return vec4f(vec3f(0.24, 0.225, 0.2) * (F.sunc.rgb * 0.6 + F.sky.rgb) * dust * 0.6, al);
+    let reach = (1.0 - smoothstep(px * 0.5, px * 1.6, abs(d - 0.97))) * 0.45 * sat(k * 3.0);
+    let al = max(max(dark, dust * 0.6), reach);
+    return vec4f(vec3f(0.24, 0.225, 0.2) * (F.sunc.rgb * 0.6 + F.sky.rgb) * dust * 0.6 + vec3f(1.5, 1.05, 0.7) * reach, al);
   }
   let f = v.k.y;
   let front = exp(-pow((d - f) * 16.0, 2.0)) * (1.0 - f);
@@ -678,27 +684,32 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 
 // ---------------------------------------------------------------- danger and you, over everything
 
-// Danger: a molten bead in a black collar, dragging a short dark smear.
+// Danger: a drop of molten glass, white at the heart, skinned in black, drawn out behind by its own speed.
 @vertex fn orb(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Ray {
   let q = corner(i);
   let d = vec2f(dot(b.xyz, F.right.xyz), dot(b.xyz, F.up.xyz)); let u = d / max(length(d), 0.001);
-  let w = u * (q.x * 2.0 - 1.0) + vec2f(-u.y, u.x) * q.y;
-  let p = a.xyz + (F.right.xyz * w.x + F.up.xyz * w.y) * a.w * 1.36;
-  return Ray(F.vp * vec4f(p, 1.0), vec2f(q.x * 2.0 - 1.0, q.y), vec4f(a.x, u, 0.0));
+  let e = vec2f(q.x * 2.1 - 1.0, q.y * 1.1);
+  let w = u * e.x + vec2f(-u.y, u.x) * e.y;
+  let p = a.xyz + (F.right.xyz * w.x + F.up.xyz * w.y) * a.w * 1.3;
+  return Ray(F.vp * vec4f(p, 1.0), e, vec4f(a.x, u, 0.0));
 }
 @fragment fn orb_paint(v: Ray) -> @location(0) vec4f {
-  let r = length(v.uv); let px = fwidth(r);
-  let line = 1.0 - smoothstep(0.98 - px, 0.98, r);
-  let body = 1.0 - smoothstep(0.74 - px, 0.74 + px, r);
-  let beat = 0.5 + 0.5 * sin(F.eye.w * 14.0 + v.k.x);
-  // Back to the screen's own axes, so every bead is lit from the same side.
-  let u = v.k.yz; let s = u * v.uv.x + vec2f(-u.y, u.x) * v.uv.y;
-  let ball = sat(0.62 + 0.5 * dot(s, vec2f(-0.5, 0.75)));
-  let hot = exp(-r * r * (22.0 - 8.0 * beat));
-  var c = mix(vec3f(0.01, 0.003, 0.004), vec3f(2.3, 0.03, 0.05) * ball + vec3f(2.6, 1.7, 1.2) * hot, body);
-  let x = sat(-v.uv.x / 3.0);
-  let tail = step(v.uv.x, 0.0) * (1.0 - smoothstep(0.5, 1.0, abs(v.uv.y) / max(0.85 - x * 0.95, 0.01))) * pow(1.0 - x, 2.0) * 0.6;
-  return vec4f(c * line + vec3f(0.28, 0.006, 0.01) * tail * (1.0 - line), max(line, tail)) * F.misc.w;
+  let e = v.uv; let t = F.eye.w; let px = fwidth(e.y);
+  let x = sat(-e.x / 2.75);
+  // Half the width of the drop at this point along it, with a slow wobble in the tail.
+  let y = e.y + 0.1 * x * sin(t * 17.0 + v.k.x * 3.0 + x * 5.0);
+  let wide = select(sqrt(max(1.0 - e.x * e.x / 0.5476, 0.0)), pow(1.0 - x, 1.5), e.x < 0.0) * 0.74;
+  let d = select(length(e) - 0.74, abs(y) - wide, e.x < 0.0);
+  let body = 1.0 - smoothstep(-px, px, d);
+  let skin = 1.0 - smoothstep(0.2 * (1.0 - 0.7 * x) - px, 0.2 * (1.0 - 0.7 * x) + px, d);
+  let deep = sat(-d / 0.74);
+  let hot = exp(-(max(e.x, 0.0) * max(e.x, 0.0) * 7.0 + min(e.x + 0.1, 0.0) * min(e.x + 0.1, 0.0) * 1.3 + y * y * 17.0));
+  let s = v.k.yz * e.x + vec2f(-v.k.z, v.k.y) * y;
+  let glint = exp(-dot(s - vec2f(-0.22, 0.38), s - vec2f(-0.22, 0.38)) * 70.0);
+  var c = mix(vec3f(0.62, 0.002, 0.012), vec3f(2.4, 0.05, 0.04), smoothstep(0.0, 0.5, deep));
+  c += vec3f(3.4, 2.1, 1.2) * hot + vec3f(1.1, 0.9, 0.85) * glint;
+  c = mix(vec3f(0.008, 0.003, 0.004), c, body);
+  return vec4f(c * skin, skin) * F.misc.w;
 }
 
 // At your feet: how much of you is left. Shown in full only when it matters.
@@ -708,12 +719,12 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
 }
 @fragment fn mark_paint(v: Ray) -> @location(0) vec4f {
   let d = length(v.uv); let px = fwidth(d);
-  let ring = 1.0 - smoothstep(0.008, 0.008 + px * 1.5, abs(d - 0.92));
-  let edge = 1.0 - smoothstep(0.035, 0.035 + px * 1.5, abs(d - 0.92));
+  let ring = 1.0 - smoothstep(0.02, 0.02 + px * 1.5, abs(d - 0.92));
+  let edge = 1.0 - smoothstep(0.055, 0.055 + px * 1.5, abs(d - 0.92));
   let a = atan2(v.uv.x, -v.uv.y) / TAU + 0.5;
   let have = step(a, 1.0 - F.player.w);
   let low = smoothstep(0.5, 0.75, F.player.w);
   let c = mix(vec3f(1.5, 1.45, 1.35), vec3f(1.9, 0.1, 0.06), low) * have + vec3f(0.02) * (1.0 - have);
-  let shown = mix(0.35, 1.0, sat(F.player.w * 4.0));
+  let shown = mix(0.55, 1.0, sat(F.player.w * 4.0));
   return vec4f(c * ring, max(ring, edge * 0.7)) * v.k.x * shown;
 }
