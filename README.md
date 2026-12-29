@@ -71,3 +71,36 @@ Add these to the address, for example `?play&bot&meter`:
 
 The fonts are Bodoni Moda and Instrument Sans, both under the SIL Open Font License, included in
 `web/fonts`.
+
+## What was cut
+
+- Everything the brief ruled out: multiplayer, accounts, saved progress, story, extra maps. Only the
+  sound, effects and zoom settings are remembered.
+- Pulse. The page needs one canvas and five small screens, so plain HTML did the job.
+- Gamepad and touch controls.
+- Weapon evolutions and a second boss phase. The boss has three attacks and speeds up as it weakens.
+- True screen-space reflections. Glass reflects a studio drawn in the shader and the nearby lights.
+
+## What is known to be weak
+
+- By about minute nine a strong run has every upgrade, so late choices are only Mend and
+  Overcharge.
+- Enemies further than 62 metres away are moved back to the edge of the view, so running in a straight
+  line never shakes off the crowd.
+- Without a graphics chip Chrome's software WebGPU crashes when it shows the canvas. This was seen in
+  a test container, not on a real machine.
+
+## Where Blood got in the way
+
+- Whole numbers have no `.min()` and `.max()`, though decimals do. It is `std.num.min(a, b)`.
+- A bare number inside a tuple or a mixed expression often needs its type spelled out, and ranges
+  such as `4..13` count in `u64` unless told otherwise.
+- A changeable argument can't be read again in the same call, so `f(mut r, r.next())` has to be split
+  over two lines. That comes up constantly with a random number generator.
+- A closure that captures something can't be kept in a variable, only passed straight into a call.
+- There is no shader or canvas support to build on, so the WebGPU half is JavaScript and WGSL.
+- Apple's Clang can't build for WebAssembly, so a Mac needs Homebrew's LLVM as well as Blood.
+
+What went well: whole-program builds in seconds, `blood test` running the rules without a browser,
+reusable buffers with no garbage collector pauses, and 2,000 enemies with 20,000 fragments simulated in
+about a millisecond.
