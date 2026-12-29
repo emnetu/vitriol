@@ -45,13 +45,33 @@ Clang can't target WebAssembly, so on a Mac:
 | `src/director.blood` | Waves, energy, levels, upgrade offers, danger, the boss |
 | `src/crowd.blood` | How enemies move, crowd, take hits and burst |
 | `src/arsenal.blood` | The four weapons |
-| `src/debris.blood` | Shards, fluid, embers, stains, light |
+| `src/debris.blood` | Shards, fluid, embers, dust, stains, light |
 | `src/tick.blood` | One frame: time, player, camera, slow motion |
 | `src/synth.blood` | Every sound, generated at start-up |
 | `src/governor.blood` | Automatic quality |
-| `src/web.blood`, `src/mesh.blood` | What the page can call, and the shapes |
+| `src/sculpt.blood`, `src/mesh.blood` | Every shape in the game, sculpted in code: fluid bodies, cut glass, the figure, the stones |
+| `src/web.blood` | What the page can call |
 | `src/rules_tests.blood` | Tests |
-| `web/` | The page: input, playback, WebGPU and the shaders |
+| `web/scene.wgsl` | Surfaces and light: oil, glass, stone, blades, danger, dust |
+| `web/maps.wgsl`, `web/post.wgsl` | Ground light, contact shade and stains; textures baked at the start, bloom and colour |
+| `web/` | The rest of the page: input, screens, playback, WebGPU |
+
+## The look
+
+The arena is a great stone sundial in daylight. The enemies are black oil and obsidian. One low sun
+crosses the sky during the ten minutes, so the shadows turn and the light reddens as time runs out.
+Each colour has one job, and the interface keeps to the same rule:
+
+| | |
+| --- | --- |
+| Bone white | You, your weapons and your health |
+| Black | Them |
+| Bright red with a white heart | Something about to hit you |
+| Orange | Heat inside a body: hurt, winding up, or breaking apart |
+| Teal | Energy to collect |
+
+Kills soak the stone. Fluid lands wet, sinks in within seconds and leaves a stain that fades over about
+half a minute, so the floor never goes black.
 
 ## Trying things out
 
@@ -89,7 +109,7 @@ with software graphics, peaked at 1,924 enemies.
 - Pulse. The page needs one canvas and five small screens, so plain HTML did the job.
 - Gamepad and touch controls.
 - Weapon evolutions and a second boss phase. The boss has three attacks and speeds up as it weakens.
-- True screen-space reflections. Glass reflects a studio drawn in the shader and the nearby lights.
+- True reflections. Oil and glass reflect a sky drawn in the shader and nearby flashes, not each other.
 
 ## What is known to be weak
 
