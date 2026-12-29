@@ -1,0 +1,373 @@
+/// Every sound, worked out from arithmetic when the page loads.
+namespace vitriol
+
+pub const RATE: f32 = 44100.0
+pub const SONG_RATE: f32 = 32000.0
+/// Eight bars at 96 to the minute.
+pub const SONG: u64 = 640000
+
+/// A sine near enough, for `p` in turns.
+@inline
+fn sn(p: f32) -> f32 {
+    let x = (p - p.floor()) * 2.0 - 1.0
+    let y = 4.0 * x * (1.0 - x.abs())
+    0.0 - y * (0.775 + 0.225 * y.abs())
+}
+@inline
+fn saw(p: f32) -> f32 { (p - p.floor()) * 2.0 - 1.0 }
+/// Soft clip.
+@inline
+fn warm(x: f32) -> f32 { x / (1.0 + x.abs()) }
+@inline
+fn fall(t: f32, len: f32) -> f32 { if t < 0.0 { 0.0 } else { (0.0 - t / len).exp() } }
+
+/// State-variable filter: low, band and high at once.
+@derive(Copy)
+struct Svf { a: f32, b: f32 }
+@inline
+fn Svf.run(mut s: Svf, x: f32, hz: f32, q: f32, rate: f32) -> (f32, f32, f32) {
+    let g = 3.14159 * (hz / rate).min(0.24)
+    let k = 1.0 / q
+    let d = 1.0 / (1.0 + g * (g + k))
+    let band = (g * (x - s.b) + s.a) * d
+    let low = s.b + g * band
+    s.a = 2.0 * band - s.a
+    s.b = 2.0 * low - s.b
+    (low, band, x - k * band - low)
+}
+fn svf() -> Svf { Svf { a: 0.0, b: 0.0 } }
+
+/// Scatter `n` small glass rings between `from` and `to` seconds.
+fn glass(mut o: Vec<f32>, mut r: Rng, n: u32, from: f32, to: f32, lo: f32, hi: f32, ring: f32, gain: f32) {
+    for _i in 0..n {
+        let u = r.f()
+        let at = from + (to - from) * u * u
+        let hz = lo * (hi / lo).pow(r.f())
+        let len = ring * r.span(0.3, 1.3)
+        let g = gain * r.span(0.25, 1.0) * (1.0 - 0.6 * u)
+        let start = (at * RATE).to_u64()
+        let stop = std.num.min(start + (len * 6.0 * RATE).to_u64(), o.len())
+        let h2 = hz * r.span(1.45, 1.7)
+        for k in start..stop {
+            let t = (k - start).to_f32() / RATE
+            let e = (0.0 - t / len).exp() * (t * 3000.0).min(1.0)
+            o[k] += (sn(hz * t) + 0.5 * sn(h2 * t)) * e * g
+        }
+    }
+}
+
+fn silence(sec: f32) -> Vec<f32> { Vec.filled<f32>((sec * RATE).to_u64(), 0.0) }
+
+fn crush_sound(mut r: Rng, len: f32, deep: f32, pings: u32) -> Vec<f32> {
+    let o = silence(len)
+    let f = svf()
+    let wet = svf()
+    let p: f32 = 0.0
+    let wob = r.span(17.0, 29.0)
+    for k in 0..o.len() {
+        let t = k.to_f32() / RATE
+        let n = r.s()
+        let (low, _, _) = f.run(n, 420.0 * deep + 4200.0 * fall(t, 0.035), 0.8, RATE)
+        let (_, sq, _) = wet.run(n, (620.0 + 520.0 * sn(t * wob) + 900.0 * t) * deep, 3.5, RATE)
+        p += (48.0 + 130.0 * fall(t, 0.03)) * deep / RATE
+        o[k] = low * fall(t, 0.055 / deep) * 0.95 + sq * fall(t, 0.075 / deep) * 0.55 + sn(p) * fall(t, 0.085 / deep) * 0.95
+        // The very first instant is a crack.
+        if t < 0.004 { o[k] += n * (1.0 - t * 250.0) * 0.7 }
+    }
+    glass(mut o, mut r, pings, 0.0, 0.2 / deep, 2100.0 * deep.sqrt(), 8800.0, 0.05, 0.16)
+    o
+}
+
+fn zap(mut r: Rng) -> Vec<f32> {
+    let o = silence(0.42)
+    let f = svf()
+    let gate: f32 = 0.0
+    for k in 0..o.len() {
+        let t = k.to_f32() / RATE
+        if k % 90 == 0 { gate = if r.f() < 0.55 - t { 1.0 } else { 0.12 } }
+        let buzz = saw(t * (118.0 - 60.0 * t)) * 0.5 + saw(t * 177.4) * 0.4
+        let (_, band, high) = f.run(r.s() * gate + buzz * gate * 0.8, 2300.0 + 2600.0 * fall(t, 0.08), 1.6, RATE)
+        o[k] = warm((band * 1.3 + high * 0.35) * 2.0) * fall(t, 0.11) * 0.9
+    }
+    o
+}
+
+fn charge(mut r: Rng) -> Vec<f32> {
+    let o = silence(0.64)
+    let f = svf()
+    let p: f32 = 0.0
+    for k in 0..o.len() {
+        let t = k.to_f32() / RATE
+        let u = t / 0.62
+        let (_, band, _) = f.run(r.s(), 160.0 + 3600.0 * u * u * u, 2.2, RATE)
+        p += (46.0 + 170.0 * u * u) / RATE
+        let shut = sat((0.635 - t) * 140.0)
+        o[k] = (band * 1.1 + sn(p) * 0.6 + sn(p * 3.01) * 0.2 * u) * u * u * (0.75 + 0.25 * sn(t * (9.0 + 22.0 * u))) * shut
+    }
+    o
+}
+
+fn boom(mut r: Rng, len: f32, deep: f32) -> Vec<f32> {
+    let o = silence(len)
+    let f = svf()
+    let g = svf()
+    let p: f32 = 0.0
+    for k in 0..o.len() {
+        let t = k.to_f32() / RATE
+        let n = r.s()
+        let (low, _, _) = f.run(n, 90.0 + 5200.0 * fall(t, 0.09), 0.7, RATE)
+        let (rum, _, _) = g.run(n, 120.0 + 60.0 * sn(t * 3.1), 1.2, RATE)
+        p += (27.0 + 95.0 * fall(t, 0.09)) * deep / RATE
+        let crack = if t < 0.007 { n * (1.0 - t * 142.0) * 1.4 } else { 0.0 }
+        o[k] = warm((sn(p) * fall(t, 0.55) * 2.6 + low * fall(t, 0.24) * 2.1 + rum * fall(t, 0.8) * 1.8 + crack) * 1.1) * sat((len - t) * 6.0)
+    }
+    glass(mut o, mut r, 46, 0.05, 1.5, 1300.0, 7600.0, 0.07, 0.075)
+    o
+}
+
+/// A struck bell of glass at `hz`, added in at `at` seconds.
+fn bell(mut o: Vec<f32>, rate: f32, at: f32, hz: f32, len: f32, gain: f32, wrap: bool) {
+    let n = o.len()
+    let start = (at * rate).to_u64()
+    let long = (len * 5.0 * rate).to_u64()
+    for j in 0..long {
+        let k = start + j
+        if k >= n && !wrap { break }
+        let t = j.to_f32() / rate
+        let e = fall(t, len) * (t * 700.0).min(1.0)
+        o[k % n] += (sn(hz * t) + 0.42 * sn(hz * 2.76 * t) * fall(t, len * 0.35) + 0.2 * sn(hz * 5.4 * t) * fall(t, len * 0.14)) * e * gain
+    }
+}
+
+fn chord(len: f32, notes: [f32], gap: f32, ring: f32, gain: f32) -> Vec<f32> {
+    let o = silence(len)
+    for i in 0..notes.len() { bell(mut o, RATE, i.to_f32() * gap, notes[i], ring, gain, false) }
+    o
+}
+
+fn growl(mut r: Rng, len: f32, hz: f32) -> Vec<f32> {
+    let o = silence(len)
+    let a = svf()
+    let b = svf()
+    let c = svf()
+    for k in 0..o.len() {
+        let t = k.to_f32() / RATE
+        let u = t / len
+        let bend = hz * (1.0 + 0.5 * fall(t, 0.3) - 0.3 * u + 0.02 * sn(t * 6.3))
+        let rasp = saw(t * bend) + saw(t * bend * 1.013) + sn(t * bend * 0.5) * 1.4 + r.s() * 0.6
+        let (_, f1, _) = a.run(rasp, 210.0 + 260.0 * sn(u * 0.5), 4.0, RATE)
+        let (_, f2, _) = b.run(rasp, 760.0 + 500.0 * sn(u * 0.7 + 0.1), 5.0, RATE)
+        let (low, _, _) = c.run(rasp, 130.0, 0.9, RATE)
+        let env_ = sat(t * 9.0) * sat((len - t) * 1.6)
+        o[k] = warm((f1 * 1.5 + f2 * 0.8 + low * 1.4) * (1.0 + 0.35 * sn(t * 31.0)) * 1.6) * env_
+    }
+    o
+}
+
+/// Effect `id`, one of a few takes.
+pub fn effect(id: u32, take: u32) -> Vec<f32> {
+    let r = Rng.of(id * 131 + take * 17 + 5)
+    match id {
+        0 => {
+            let o = silence(0.11)
+            let f = svf()
+            let p: f32 = 0.0
+            for k in 0..o.len() {
+                let t = k.to_f32() / RATE
+                let (_, _, high) = f.run(r.s(), 3600.0, 0.9, RATE)
+                p += (900.0 + 2300.0 * fall(t, 0.014)) / RATE
+                o[k] = high * fall(t, 0.012) * 0.5 + sn(p) * fall(t, 0.02) * 0.42 + sn(p * 0.24) * fall(t, 0.018) * 0.4
+            }
+            o
+        }
+        1 => {
+            let o = silence(0.16)
+            for k in 0..o.len() {
+                let t = k.to_f32() / RATE
+                o[k] = r.s() * fall(t, 0.005) * 0.5 + sn(t * (150.0 + 160.0 * fall(t, 0.01))) * fall(t, 0.022) * 0.6
+            }
+            glass(mut o, mut r, 4, 0.0, 0.02, 3000.0, 7800.0, 0.018, 0.22)
+            o
+        }
+        2 => crush_sound(mut r, 0.6, 1.0, 17)
+        3 => crush_sound(mut r, 1.2, 0.56, 34)
+        4 => zap(mut r)
+        5 => charge(mut r)
+        6 => boom(mut r, 2.6, 1.0)
+        7 => {
+            let o = silence(0.3)
+            let f = svf()
+            for k in 0..o.len() {
+                let t = k.to_f32() / RATE
+                let (_, band, _) = f.run(r.s(), 1500.0 + 5200.0 * sat(t * 11.0), 2.4, RATE)
+                o[k] = band * sat(t * 60.0) * fall(t, 0.045) * 0.9
+            }
+            glass(mut o, mut r, 5, 0.01, 0.04, 2400.0, 5600.0, 0.045, 0.15)
+            o
+        }
+        8 => {
+            let o = silence(0.4)
+            bell(mut o, RATE, 0.0, 1174.7, 0.055, 0.42, false)
+            bell(mut o, RATE, 0.02, 1760.0, 0.05, 0.22, false)
+            o
+        }
+        9 => chord(2.6, [293.7, 440.0, 587.3, 698.5, 880.0, 1318.5], 0.052, 0.42, 0.2)
+        10 => {
+            let o = silence(0.5)
+            let f = svf()
+            let p: f32 = 0.0
+            for k in 0..o.len() {
+                let t = k.to_f32() / RATE
+                p += (62.0 + 170.0 * fall(t, 0.07)) / RATE
+                let (low, _, _) = f.run(saw(p * 1.5) + r.s() * 0.8, 300.0 + 1500.0 * fall(t, 0.05), 1.4, RATE)
+                o[k] = warm((sn(p) * 1.8 + low * 1.3) * 1.4) * fall(t, 0.13)
+            }
+            o
+        }
+        11 => {
+            let o = silence(0.34)
+            let p: f32 = 0.0
+            for k in 0..o.len() {
+                let t = k.to_f32() / RATE
+                p += (170.0 + 420.0 * fall(t, 0.06)) / RATE
+                o[k] = (sn(p + 0.35 * sn(p * 2.4) * fall(t, 0.08)) * 0.7 + r.s() * fall(t, 0.012) * 0.3) * fall(t, 0.075) * sat(t * 300.0)
+            }
+            o
+        }
+        12 => growl(mut r, 2.8, 47.0)
+        13 => growl(mut r, 2.0, 73.4)
+        14 => {
+            let o = boom(mut r, 3.0, 0.8)
+            for i in 0..5 { bell(mut o, RATE, 0.1 + i.to_f32() * 0.16, 587.3 / (1.0 + i.to_f32() * 0.19), 0.5, 0.16, false) }
+            o
+        }
+        15 => chord(5.0, [146.8, 220.0, 293.7, 370.0, 440.0, 587.3, 740.0, 880.0, 1174.7], 0.11, 1.0, 0.16)
+        16 => {
+            let o = silence(0.1)
+            bell(mut o, RATE, 0.0, 1480.0, 0.012, 0.3, false)
+            o
+        }
+        _ => chord(0.8, [587.3, 880.0], 0.045, 0.1, 0.26)
+    }
+}
+
+// ---- the score: four loops that are laid over one another as the run heats up
+
+const ROOTS: [f32; 4] = [36.71, 29.14, 24.5, 27.5]
+
+/// Layer 0 is the bed, 1 the pulse, 2 the drums, 3 the glass. `side` is 0 for left, 1 for right.
+pub fn score(layer: u32, side: u32) -> Vec<f32> {
+    let o = Vec.filled<f32>(SONG, 0.0)
+    let r = Rng.of(900 + layer * 7 + side)
+    let beat: f32 = 0.625
+    let lean = side.to_f32() * 2.0 - 1.0
+    match layer {
+        0 => {
+            let f = svf()
+            let p: [f32; 7] = [0.0; 7]
+            let ratio: [f32; 7] = [1.0, 2.0, 2.0, 3.0, 4.0, 4.76, 6.0]
+            let bend: f32 = ROOTS[0]
+            // Run once unheard, so the end flows into the start.
+            for pass in 0..2 {
+                for k in 0..SONG {
+                    let t = k.to_f32() / SONG_RATE
+                    let bar = (k / 160000) % 4
+                    bend += (ROOTS[bar] - bend) * 0.0004
+                    let sum: f32 = 0.0
+                    for j in 0..7 {
+                        p[j] += bend * ratio[j] * (1.0 + lean * 0.0013 * j.to_f32()) / SONG_RATE
+                        p[j] -= p[j].floor()
+                        sum += saw(p[j]) * (0.5 / (1.0 + j.to_f32() * 0.42))
+                    }
+                    let (low, _, _) = f.run(sum + r.s() * 0.05, 210.0 + 130.0 * sn(t / 10.0 + lean * 0.12), 1.3, SONG_RATE)
+                    if pass == 1 { o[k] = low * 0.5 }
+                }
+            }
+        }
+        1 => {
+            // Sixteenths on the root, leaning on the off-beats.
+            let hit: [f32; 16] = [1.0, 0.0, 0.5, 0.8, 0.0, 0.7, 0.4, 0.0, 0.9, 0.0, 0.6, 0.8, 0.0, 0.5, 0.9, 0.6]
+            let f = svf()
+            let p: f32 = 0.0
+            let step = 5000
+            for k in 0..SONG {
+                let i = k / step
+                let t = (k % step).to_f32() / SONG_RATE
+                let g = hit[i % 16]
+                let oct: f32 = if i % 16 == 11 || i % 16 == 14 { 4.0 } else { 2.0 }
+                p += ROOTS[(k / 160000) % 4] * oct / SONG_RATE
+                p -= p.floor()
+                let open = 160.0 + 1300.0 * g * fall(t, 0.045)
+                let (low, _, _) = f.run(saw(p) + saw(p * 2.0 + 0.3) * 0.4 + sn(p) * 0.8, open, 2.6, SONG_RATE)
+                o[k] = warm(low * 1.5) * g * fall(t, 0.11) * sat(t * 400.0) * 0.8
+            }
+        }
+        2 => {
+            for b in 0..32 {
+                let at = (b.to_f32() * beat * SONG_RATE).to_u64()
+                // Four to the floor, with a stumble before each fourth bar.
+                drum(mut o, mut r, at, 0, 1.0)
+                if b % 16 == 14 { drum(mut o, mut r, at + 10000, 0, 0.8) }
+                if b % 2 == 1 { drum(mut o, mut r, at, 1, 0.75) }
+                for h in 0..4 {
+                    let g = if h == 2 { 0.5 } else if h == 0 { 0.16 } else { 0.24 }
+                    let soft = g * r.span(0.7, 1.0)
+                    drum(mut o, mut r, at + h * 5000, 2, soft)
+                }
+                if b % 8 == 5 { drum(mut o, mut r, at + 15000, 1, 0.35) }
+            }
+        }
+        _ => {
+            let notes: [f32; 8] = [587.3, 698.5, 880.0, 1174.7, 1046.5, 880.0, 698.5, 659.3]
+            for i in 0..64 {
+                let j = (i * 5 + i / 8) % 8
+                let g: f32 = if i % 2 == side.to_u64() { 0.13 } else { 0.055 }
+                if i % 8 == 7 { continue }
+                bell(mut o, SONG_RATE, i.to_f32() * beat * 0.5, notes[j] * if (i / 16) % 2 == 1 { 0.8909 } else { 1.0 }, 0.16, g, true)
+            }
+            // A held, uneasy pair of tones underneath.
+            let p: f32 = 0.0
+            let q: f32 = 0.0
+            for k in 0..SONG {
+                let t = k.to_f32() / SONG_RATE
+                p += 440.0 / SONG_RATE
+                q += (466.2 + lean * 0.7) / SONG_RATE
+                o[k] += (sn(p) + sn(q)) * 0.028 * (0.5 - 0.5 * sn(t / 20.0 + 0.25)) * (0.7 + 0.3 * sn(t * 1.6))
+            }
+        }
+    }
+    o
+}
+
+fn drum(mut o: Vec<f32>, mut r: Rng, at: u64, kind: u32, gain: f32) {
+    let len: f32 = if kind == 0 { 0.34 } else if kind == 1 { 0.3 } else { 0.07 }
+    let f = svf()
+    let p: f32 = 0.0
+    for j in 0..(len * SONG_RATE).to_u64() {
+        let t = j.to_f32() / SONG_RATE
+        let v = match kind {
+            0 => {
+                p += (42.0 + 150.0 * fall(t, 0.022)) / SONG_RATE
+                warm(sn(p) * 2.4) * fall(t, 0.12) + r.s() * fall(t, 0.003) * 0.3
+            }
+            1 => {
+                let (_, band, _) = f.run(r.s(), 1500.0, 0.9, SONG_RATE)
+                band * fall(t, 0.07) * 1.0 + (sn(t * 331.0) + sn(t * 497.0)) * fall(t, 0.05) * 0.18
+            }
+            _ => {
+                let (_, _, high) = f.run(r.s(), 7000.0, 0.9, SONG_RATE)
+                high * fall(t, 0.016) * 0.6
+            }
+        }
+        o[(at + j) % SONG] += v * gain * 0.8 * sat((len - t) * 60.0)
+    }
+}
+
+/// Write effect `id` take `take`, or from 100 up a side of the score; answers how many samples.
+@export("vt_sound")
+pub fn vt_sound(id: u32, take: u32, mut o: [f32]) -> u32 {
+    let v = if id >= 100 { score(id - 100, take) } else { effect(id, take) }
+    let n = std.num.min(v.len(), o.len())
+    for i in 0..n { o[i] = v[i] }
+    n.to_u32()
+}

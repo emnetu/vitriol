@@ -4,7 +4,7 @@ namespace vitriol
 /// Health grows with the clock; the player grows faster.
 pub fn toughness(t: f32) -> f32 {
     let m = t / 60.0
-    1.0 + m * 0.42 + m * m * 0.075
+    1.0 + m * 0.42 + m * m * 0.13
 }
 
 pub fn World.add(mut w: World, kind: u32, x: f32, z: f32, grow: f32) -> bool {
@@ -60,7 +60,7 @@ pub fn World.crowd(mut w: World, dt: f32) {
         let ux = dx / d
         let uz = dz / d
         let k = e.kind.to_u64()
-        let go = E_SPEED[k]
+        let go = E_SPEED[k] * (1.0 + w.t / 1500.0)
         let sway = (w.t * 1.7 + e.seed).sin()
         let ax = ux
         let az = uz
@@ -86,10 +86,10 @@ pub fn World.crowd(mut w: World, dt: f32) {
                     e.charge = sat(1.0 - e.cool / 0.7)
                     go *= 0.25
                     if e.cool <= 0.0 {
-                        e.cool = w.rng.span(2.8, 4.4)
+                        e.cool = w.rng.span(4.2, 7.0)
                         e.charge = 0.0
                         e.sv -= 9.0
-                        if hunted { w.spit(e.x, e.z, ux, uz, 8.5) }
+                        if hunted { w.spit(e.x, e.z, ux, uz, 7.0) }
                     }
                 } else if e.cool < 0.7 {
                     e.cool = 0.7
@@ -166,7 +166,7 @@ pub fn World.crowd(mut w: World, dt: f32) {
             if e.touch <= 0.0 && e.grow > 0.7 {
                 e.touch = 0.7
                 e.sv += 6.0
-                w.wound(E_DMG[k] * (1.0 + w.t / 900.0), ux, uz)
+                w.wound(E_DMG[k] * (1.0 + w.t / 900.0), ux, uz, 0)
             }
         }
         w.en[i] = e
@@ -233,7 +233,7 @@ fn World.burst(mut w: World, e: Enemy) {
     let rupt = w.gifts[6].to_f32()
     w.ripples.push(Ripple {
         x: e.x, z: e.z, wait: 0.05, r: e.r + 1.5 + rupt * 0.35, push: 3.0 + size * 2.0
-        dmg: rupt * (4.0 + e.top * 0.16) / w.power()
+        dmg: rupt * (2.0 + e.top * 0.02) / w.power()
     })
     w.cue(if big { 3 } else { 2 }, e.x, if big { 0.9 } else { 0.6 }, w.rng.span(0.85, 1.15) / size.sqrt())
     if big {

@@ -8,18 +8,18 @@ pub const NOVA: u64 = 3
 pub const ARM_MAX: u32 = 4
 
 // By level: how often, how many, how hard.
-const N_RATE: [f32; 5] = [0.0, 5.5, 6.5, 8.0, 12.0]
-const N_COUNT: [u32; 5] = [0, 1, 2, 3, 5]
-const N_DMG: [f32; 5] = [0.0, 10.0, 11.0, 15.0, 18.0]
-const N_PIERCE: [u32; 5] = [0, 1, 1, 3, 5]
+const N_RATE: [f32; 5] = [0.0, 5.5, 6.0, 7.0, 9.5]
+const N_COUNT: [u32; 5] = [0, 1, 2, 3, 4]
+const N_DMG: [f32; 5] = [0.0, 10.0, 11.0, 14.0, 18.0]
+const N_PIERCE: [u32; 5] = [0, 0, 0, 1, 2]
 pub const H_COUNT: [u32; 5] = [0, 2, 3, 5, 12]
-const H_DMG: [f32; 5] = [0.0, 16.0, 20.0, 26.0, 32.0]
+const H_DMG: [f32; 5] = [0.0, 18.0, 28.0, 42.0, 62.0]
 const H_SPIN: [f32; 5] = [0.0, 3.3, 3.6, 4.2, 4.8]
 const A_WAIT: [f32; 5] = [0.0, 1.6, 1.4, 1.0, 0.75]
 const A_JUMPS: [u32; 5] = [0, 7, 13, 20, 28]
 const A_DMG: [f32; 5] = [0.0, 18.0, 24.0, 32.0, 42.0]
 const V_WAIT: [f32; 5] = [0.0, 5.6, 5.0, 4.4, 3.6]
-const V_R: [f32; 5] = [0.0, 6.2, 7.8, 8.6, 10.5]
+const V_R: [f32; 5] = [0.0, 5.6, 6.6, 7.4, 8.4]
 const V_DMG: [f32; 5] = [0.0, 75.0, 110.0, 150.0, 220.0]
 
 /// Index of the closest living enemy within `far`, or -1.
@@ -51,7 +51,7 @@ pub fn World.arsenal(mut w: World, dt: f32) {
 fn World.needles(mut w: World, dt: f32) {
     let lv = w.arms[NEEDLE].to_u64()
     if lv > 0 && w.cools[NEEDLE] <= 0.0 {
-        let i = w.closest(w.px, w.pz, 24.0)
+        let i = w.closest(w.px, w.pz, 18.0)
         if i < 0 {
             w.cools[NEEDLE] = 0.05
         } else {
@@ -71,7 +71,7 @@ fn World.needles(mut w: World, dt: f32) {
                 let sz = b.cos()
                 w.shots.push(Shot {
                     x: w.px + sx * 0.7, z: w.pz + sz * 0.7, vx: sx * 46.0, vz: sz * 46.0
-                    life: 0.62, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
+                    life: 0.44, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
                 })
             }
             w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 3.2, 0.5, 0.55, 0.8, 1.0, 0.07)
@@ -308,7 +308,11 @@ fn World.blasts(mut w: World, dt: f32) {
                 }
                 if v.front >= v.r {
                     over = true
-                    if v.killed >= 14 { w.linger(0.32, 0.38) }
+                    // Slow motion is for the biggest blasts, and not often.
+                    if v.killed >= 16 && w.lull <= 0.0 {
+                        w.linger(0.28, 0.42)
+                        w.lull = 9.0
+                    }
                 }
             }
         }

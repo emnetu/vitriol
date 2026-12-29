@@ -25,7 +25,7 @@ pub fn vt_frame(h: u64, dt: f32, x: f32, z: f32) {
     let .Some(w) = std.hot.try_box_take<World>(h) else { return }
     defer { std.hot.box_put<World>(h, move w) }
     w.frame(dt, x, z)
-    if w.stress > 0 {
+    if w.stress > 0 && w.stress < LAB {
         let n = w.stress
         w.crush(n)
     }
@@ -39,7 +39,7 @@ pub fn vt_take(h: u64, slot: u32) -> bool {
 }
 
 /// Settings and test switches: 1 zoom, 2 gentle, 3 bot, 4 hold a crowd of this many, 5 fragment
-/// budget, 6 jump the clock, 7 set a weapon (`weapon * 10 + level`), 8 give energy, 9 set a gift.
+/// budget, 10 an empty room with this many darts in a clump, 6 jump the clock, 7 set a weapon (`weapon * 10 + level`), 8 give energy, 9 set a gift.
 @export("vt_set")
 pub fn vt_set(h: u64, what: u32, v: f32) {
     let .Some(w) = std.hot.try_box_take<World>(h) else { return }
@@ -56,6 +56,7 @@ pub fn vt_set(h: u64, what: u32, v: f32) {
         }
         7 => { w.arms[(v.to_u32() / 10 % 4).to_u64()] = std.num.min(v.to_u32() % 10, ARM_MAX) }
         8 => { w.gain(v) }
+        10 => { w.lab(v.to_u32()) }
         9 => { w.gifts[(v.to_u32() / 10 % 7).to_u64()] = std.num.min(v.to_u32() % 10, GIFT_MAX) }
         _ => {}
     }
@@ -70,7 +71,7 @@ pub fn vt_state(h: u64, mut o: [f32]) {
     if w.boss_n == 1 {
         for i in 0..w.en.len() { if w.en[i].kind == BOSS { boss = sat(w.en[i].hp / w.en[i].top) } }
     }
-    let v: [f32; 38] = [
+    let v: [f32; 41] = [
         w.phase.to_f32(), w.t, w.hp, w.top_hp(), w.level.to_f32(), w.xp, w.need, w.kills.to_f32()
         w.offer[0].to_f32(), w.offer[1].to_f32(), w.offer[2].to_f32()
         w.arms[0].to_f32(), w.arms[1].to_f32(), w.arms[2].to_f32(), w.arms[3].to_f32()
@@ -79,8 +80,9 @@ pub fn vt_state(h: u64, mut o: [f32]) {
         w.dealt[0], w.dealt[1], w.dealt[2], w.dealt[3]
         w.en.len().to_f32(), (w.shards.len() + w.drops.len() + w.embers.len()).to_f32()
         boss, w.boss_n.to_f32(), w.hurt, w.heat, w.scale, w.fallen, w.px, w.pz, w.cam.dist, w.won_t
+        w.tolls[0], w.tolls[1], w.tolls[2]
     ]
-    for i in 0..38 { if i < o.len() { o[i] = v[i] } }
+    for i in 0..41 { if i < o.len() { o[i] = v[i] } }
 }
 
 /// The camera and the clock, as the shaders' `Frame` struct expects them.

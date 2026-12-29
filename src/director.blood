@@ -3,7 +3,7 @@ namespace vitriol
 
 /// Crowd size to hold, by half minute.
 const QUOTA: [f32; 21] = [
-    26.0, 60.0, 105.0, 160.0, 230.0, 310.0, 390.0, 480.0, 580.0, 690.0, 800.0
+    16.0, 52.0, 105.0, 160.0, 230.0, 310.0, 390.0, 480.0, 580.0, 690.0, 800.0
     910.0, 1030.0, 1160.0, 1290.0, 1430.0, 1570.0, 1720.0, 1860.0, 1980.0, 2000.0
 ]
 
@@ -27,7 +27,7 @@ pub fn pick_kind(t: f32, u: f32) -> u32 {
 /// Energy to go from `level` to the next.
 pub fn need_for(level: u32) -> f32 {
     let l = level.to_f32()
-    2.0 + l * 4.0 + l * l * 1.15
+    2.0 + l * 6.0 + l * l + l * l * l * 0.08
 }
 
 /// A place just out of sight, on any side.
@@ -43,9 +43,9 @@ fn World.at_rim(w: World, a: f32, more: f32) -> (f32, f32) {
 
 pub fn World.direct(mut w: World, dt: f32) {
     if w.stress > 0 { return }
-    let want = if w.boss_n > 0 { 340.0 } else { quota(w.t) }
+    let want = if w.boss_n > 0 { 340.0 } else { quota(w.t) * w.thin }
     let have = w.en.len().to_f32()
-    w.spawn_acc += dt * (4.0 + want * 0.3) * sat((want - have) / (want * 0.12 + 1.0))
+    w.spawn_acc += dt * (4.0 + want * (0.12 + 0.14 * sat((w.t - 240.0) / 300.0))) * sat((want - have) / (want * 0.12 + 1.0))
     if w.spawn_acc >= 1.0 {
         // They arrive in streams rather than one by one.
         let a = w.rng.f() * TAU
@@ -243,7 +243,7 @@ pub fn World.dodge(mut w: World, dt: f32) {
         o.x += o.vx * dt
         o.z += o.vz * dt
         let hit = hyp(o.x - w.px, o.z - w.pz) < o.r + 0.36 && w.phase == PLAY
-        if hit { w.wound(12.0, o.vx * 0.1, o.vz * 0.1) }
+        if hit { w.wound(9.0, o.vx * 0.1, o.vz * 0.1, 1) }
         if hit || o.life <= 0.0 {
             w.flash(o.x, o.z, 2.0, 1.2, 1.0, 0.1, 0.4, 0.15)
             let last = w.orbs.len() - 1
@@ -256,8 +256,9 @@ pub fn World.dodge(mut w: World, dt: f32) {
     }
 }
 
-pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32) {
+pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32, by: u64) {
     if w.safe > 0.0 || w.phase != PLAY || w.boss_n == 2 { return }
+    w.tolls[by] += dmg
     w.hp -= dmg
     w.hurt = 1.0
     w.safe = 0.16
@@ -369,7 +370,7 @@ pub fn World.boss_think(mut w: World, i: u64, ux: f32, uz: f32, d: f32, dt: f32)
     e.yaw += wrap_pi(ux.atan2(uz) - e.yaw) * ease(3.0, dt)
     if d < e.r + 0.3 && w.phase == PLAY && e.grow > 0.8 && e.touch <= 0.0 {
         e.touch = 0.6
-        w.wound(E_DMG[5], ux * 3.0, uz * 3.0)
+        w.wound(E_DMG[5], ux * 3.0, uz * 3.0, 2)
     }
     w.en[i] = e
 }

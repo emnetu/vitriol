@@ -26,22 +26,28 @@ fn grain(p: vec2f, n: f32) -> f32 {
   let a = h21(c % w); let b = h21((c + vec2f(1.0, 0.0)) % w); let d = h21((c + vec2f(0.0, 1.0)) % w); let e = h21((c + vec2f(1.0, 1.0)) % w);
   return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
 }
+// Cooled flow: the plates bend, and their seams open and close.
+fn plates(uv: vec2f) -> Slab {
+  let w = vec2f(grain(uv * 9.0 + 0.5, 9.0), grain(uv * 9.0 + 4.5, 9.0)) * 1.5 + vec2f(grain(uv * 40.0, 40.0), grain(uv * 40.0 + 7.0, 40.0)) * 0.22;
+  return slabs(uv * 7.0 + w, 7.0);
+}
+fn open_at(uv: vec2f) -> f32 { return smoothstep(0.3, 0.75, grain(uv * 11.0 + 2.5, 11.0)); }
 fn relief(uv: vec2f) -> f32 {
-  let big = slabs(uv * 9.0 + vec2f(grain(uv * 36.0, 36.0), grain(uv * 36.0 + 7.0, 36.0)) * 0.1, 9.0);
+  let big = plates(uv);
   let small = slabs(uv * 31.0, 31.0);
-  let cut = smoothstep(0.0, 0.05, big.edge);
+  let cut = mix(1.0, smoothstep(0.0, 0.05, big.edge), open_at(uv));
   let hair = smoothstep(0.0, 0.035, small.edge) * 0.22 + 0.78;
   return cut * hair + 0.16 * grain(uv * 128.0, 128.0) + 0.08 * grain(uv * 512.0, 512.0) + 0.4 * h21(big.id);
 }
 @fragment fn floor_bake(v: Quad) -> @location(0) vec4f {
   let e = 1.0 / 1500.0; let uv = v.uv;
-  let big = slabs(uv * 9.0 + vec2f(grain(uv * 36.0, 36.0), grain(uv * 36.0 + 7.0, 36.0)) * 0.1, 9.0);
+  let big = plates(uv);
   let h = relief(uv);
   let tilt = (vec2f(h21(big.id + 5.0), h21(big.id + 9.0)) - 0.5) * 0.55;
   let g = vec2f(relief(uv + vec2f(e, 0.0)) - h, relief(uv + vec2f(0.0, e)) - h);
   let n = clamp(tilt - g * 1.5, vec2f(-1.0), vec2f(1.0));
-  let crack = 1.0 - smoothstep(0.0, 0.045, big.edge);
-  let tone = 0.35 + 0.4 * h21(big.id + 2.0) + 0.25 * grain(uv * 64.0, 64.0);
+  let crack = (1.0 - smoothstep(0.0, 0.012 + 0.05 * open_at(uv), big.edge)) * open_at(uv);
+  let tone = 0.25 * h21(big.id + 2.0) + 0.45 * grain(uv * 17.0, 17.0) * grain(uv * 6.0, 6.0) + 0.3 * grain(uv * 90.0, 90.0);
   return vec4f(n * 0.5 + 0.5, crack, tone);
 }
 @fragment fn copy(v: Quad) -> @location(0) vec4f { return textureSampleLevel(src, lin, v.uv, 0.0); }
@@ -75,7 +81,17 @@ fn shrink(v: Quad) -> vec4f {
 }
 
 fn film(x: vec3f) -> vec3f { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0)); }
-@fragment fn finish(v: Quad) -> @location(0) vec4f {
+// The eye adapts: when half the screen is burning, everything is taken down so shapes survive.
+struct Seen { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) gain: f32 };
+@vertex fn metered(@builtin(vertex_index) i: u32) -> Seen {
+  let c = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); var sum = 0.0;
+  for (var j = 0; j < 48; j++) {
+    let p = vec2f((f32(j % 8) + 0.5) / 8.0, (f32(j / 8) + 0.5) / 6.0);
+    sum += min(lum(textureSampleLevel(bloom, lin, p, 0.0).rgb), 2.5);
+  }
+  return Seen(vec4f(c * 2.0 - 1.0, 0.0, 1.0), vec2f(c.x, 1.0 - c.y), 1.12 / (1.0 + max(sum / 48.0 - 0.1, 0.0) * 1.7));
+}
+@fragment fn finish(v: Seen) -> @location(0) vec4f {
   let mid = v.uv - 0.5;
   let asp = F.res.x / F.res.y;
   // Shock rings bend what is behind them. Find the floor under this pixel, push it outward.
@@ -97,7 +113,7 @@ fn film(x: vec3f) -> vec3f { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 *
   }
   ab += mid * dot(mid, mid) * (0.0035 + F.misc.y * 0.02 * (1.0 - F.lit.w));
   var c = vec3f(textureSampleLevel(src, lin, uv + ab, 0.0).r, textureSampleLevel(src, lin, uv, 0.0).g, textureSampleLevel(src, lin, uv - ab, 0.0).b);
-  c += textureSampleLevel(bloom, lin, uv, 0.0).rgb * 0.9;
+  c += textureSampleLevel(bloom, lin, uv, 0.0).rgb * 0.7;
   let edge = dot(mid * vec2f(1.0, 0.9), mid) * 2.0;
   c *= 1.0 - 0.62 * smoothstep(0.18, 0.95, edge);
   let beat = 0.75 + 0.25 * sin(F.right.w * 5.0);
@@ -105,7 +121,7 @@ fn film(x: vec3f) -> vec3f { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 *
   c += vec3f(0.55, 0.018, 0.012) * smoothstep(0.1, 0.85, edge) * wound;
   let gone = 1.0 - F.misc.w;
   c = mix(c, vec3f(lum(c)) * vec3f(0.62, 0.7, 0.85), gone * 0.72);
-  c = film(c * 1.12);
+  c = film(c * v.gain);
   c = pow(c, vec3f(1.0 / 2.2));
   c += (h21(v.at.xy + fract(F.right.w) * 61.0) - 0.5) * 0.022;
   return vec4f(c, 1.0);

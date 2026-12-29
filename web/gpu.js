@@ -30,7 +30,7 @@ class Gpu {
       frame: d.createBindGroupLayout({ entries: [{ binding: 0, visibility: V | P, buffer: {} }] }),
       fade: d.createBindGroupLayout({ entries: [{ binding: 0, visibility: P, buffer: {} }] }),
       scene: d.createBindGroupLayout({ entries: [tex(0), tex(1), tex(2), tex(3), tex(4), smp(5), smp(6)] }),
-      post: d.createBindGroupLayout({ entries: [tex(0), smp(1), tex(2)] }),
+      post: d.createBindGroupLayout({ entries: [tex(0), smp(1), tex(2, P | V)] }),
     };
     const lay = (...g) => d.createPipelineLayout({ bindGroupLayouts: g });
     const attr = (first, n, stride, step, format = 'float32x4') => ({ arrayStride: stride, stepMode: step, attributes: Array.from({ length: n }, (_, i) => ({ shaderLocation: first + i, offset: i * 16, format })) });
@@ -66,6 +66,7 @@ class Gpu {
     pipe('ground', { ...S, vs: 'ground', fs: 'ground_paint', strip: true, depth: Z(true) });
     pipe('chip', { ...S, vs: 'chip', fs: 'chip_paint', buffers: [mesh, bit(3)], depth: Z(true) });
     pipe('figure', { ...S, vs: 'figure', fs: 'figure_paint', buffers: [mesh, bit(3)], depth: Z(true) });
+    pipe('figure_top', { ...S, vs: 'figure', fs: 'figure_paint', buffers: [mesh, bit(3)], depth: Z(false, 'less-equal') });
     pipe('ghost', { ...S, vs: 'figure', fs: 'figure_ghost', buffers: [mesh, bit(3)], depth: Z(false, 'greater'), blend: OVER, cull: 'back' });
     pipe('blade', { ...S, vs: 'blade', fs: 'blade_paint', buffers: [mesh, bit(3)], depth: Z(true) });
     pipe('gem', { ...S, vs: 'gem', fs: 'gem_paint', buffers: [mesh, bit(3)], depth: Z(true) });
@@ -74,14 +75,14 @@ class Gpu {
       pipe(n, { ...S, vs, fs, buffers: [bit(0)], depth: Z(false), blend: ADD, strip: true });
     }
     pipe('orb', { ...S, vs: 'orb', fs: 'orb_paint', buffers: [bit(0)], depth: Z(false, 'always'), blend: OVER, strip: true });
-    pipe('mark', { ...S, vs: 'mark', fs: 'mark_paint', depth: Z(false, 'always'), blend: ADD, strip: true });
+    pipe('mark', { ...S, vs: 'mark', fs: 'mark_paint', depth: Z(false), blend: OVER, strip: true });
     const Q = { m: post, layout: FP, vs: 'fullscreen' };
     pipe('bake', { m: post, layout: F, vs: 'fullscreen', fs: 'floor_bake', format: 'rgba8unorm' });
     pipe('mip', { ...Q, fs: 'copy', format: 'rgba8unorm' });
     pipe('first', { ...Q, fs: 'first' });
     pipe('down', { ...Q, fs: 'down' });
     pipe('rise', { ...Q, fs: 'rise', blend: ADD });
-    pipe('finish', { ...Q, fs: 'finish', format: this.format });
+    pipe('finish', { ...Q, vs: 'metered', fs: 'finish', format: this.format });
     await Promise.all(jobs);
 
     const buf = (size, usage) => d.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST });
@@ -158,7 +159,7 @@ class Gpu {
     const d = this.device, q = d.queue, P = this.p;
     if (this.canvas.width !== this.w || this.canvas.height !== this.h) this.resize(this.canvas.width, this.canvas.height);
     const u = core.view(this.w / this.h);
-    u[72] = this.w; u[73] = this.h; u[74] = 1; u[75] = 0;
+    u[72] = this.w; u[73] = this.h; u[74] = this.detail ?? 1; u[75] = 0;
     q.writeBuffer(this.uni, 0, u);
     const bodies = core.bodies(), bits = core.bits(), stamps = core.stamps();
     if (bodies.n) q.writeBuffer(this.bodyB, 0, bodies.data);
@@ -225,8 +226,9 @@ class Gpu {
     p.setPipeline(P.ground); p.draw(4);
     if (n[DROP]) { p.setPipeline(P.fluid); p.draw(3); }
     quads(p, P.nova, NOVA);
-    p.setPipeline(P.mark); p.draw(4);
     quads(p, P.trail, BLADE, 36); quads(p, P.bolt, BOLT, 32); quads(p, P.shot, SHOT); quads(p, P.spark, EMBER);
+    p.setPipeline(P.mark); p.draw(4);
+    solid(P.figure_top, 7, this.bitB, 0, u[39] > 0.5 ? 1 : 0);
     solid(P.ghost, 7, this.bitB, 0, u[39] > 0.5 ? 1 : 0);
     quads(p, P.orb, ORB);
     p.end();

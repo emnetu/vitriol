@@ -10,7 +10,7 @@ pub fn World.hitch(mut w: World, s: f32) {
     if w.rest > 0.0 && s < 0.05 { return }
     if s > w.stop && w.rest < 0.9 {
         w.stop = s
-        w.rest = 1.1
+        w.rest = 1.4
     }
 }
 /// Slow time to `to` for `s` seconds.
@@ -41,6 +41,7 @@ pub fn World.frame(mut w: World, dt: f32, ix: f32, iz: f32) {
     w.stamps.clear()
     // Time itself: a stop, then a slow, then easing back to full speed.
     w.rest = (w.rest - real).max(0.0)
+    w.lull = (w.lull - real).max(0.0)
     let want: f32 = 1.0
     if w.phase == LEVEL {
         want = 0.0
@@ -60,6 +61,8 @@ pub fn World.frame(mut w: World, dt: f32, ix: f32, iz: f32) {
         let each = span / n
         for _i in 0..n.to_u64() { w.step(each, ix, iz) }
     }
+    // Counted in real time, so the slow motion of dying never holds up a restart.
+    if w.phase == DEAD { w.fallen += real }
     w.lens(real, span)
 }
 
@@ -78,7 +81,6 @@ fn World.step(mut w: World, dt: f32, ix: f32, iz: f32) {
     w.collect(dt)
     w.debris(dt)
     w.heat *= (0.0 - 1.6 * dt).exp()
-    if w.phase == DEAD { w.fallen += dt }
     if w.boss_n == 2 && w.phase == PLAY {
         w.won_t += dt
         if w.won_t > 3.6 {
@@ -150,8 +152,15 @@ pub fn World.instinct(w: World) -> (f32, f32) {
         }
         for i in 0..w.orbs.len() {
             let o = w.orbs[i]
-            let d = hyp(o.x + o.vx * 0.3 - x, o.z + o.vz * 0.3 - z)
-            if d < 3.0 { score -= (3.0 - d) * 2.0 }
+            if hyp(o.x - w.px, o.z - w.pz) > 14.0 { continue }
+            // Closest the two paths come within the next second.
+            let rx = o.x - w.px
+            let rz = o.z - w.pz
+            let vx = o.vx - ux * 7.0
+            let vz = o.vz - uz * 7.0
+            let when = clampf((0.0 - rx * vx - rz * vz) / (vx * vx + vz * vz).max(0.01), 0.0, 1.0)
+            let d = hyp(rx + vx * when, rz + vz * when)
+            if d < 1.5 { score -= (1.5 - d) * 6.0 * (1.2 - when) }
         }
         let pull: f32 = 0.0
         for i in 0..w.gems.len() {
@@ -198,6 +207,20 @@ fn World.lens(mut w: World, real: f32, _span: f32) {
     w.cam.ox = wave(w.rt, 1.0) * k * 0.62
     w.cam.oy = wave(w.rt, 7.0) * k * 0.62
     w.cam.roll = wave(w.rt, 13.0) * k * 0.012
+}
+
+/// `stress` at or above this means nobody new arrives.
+pub const LAB: u32 = 100000
+
+/// An empty room with a clump of `n` darts ahead, for looking closely at how they die.
+pub fn World.lab(mut w: World, n: u32) {
+    w.stress = LAB
+    w.en.clear()
+    for i in 0..n {
+        let a = i.to_f32() * 2.4
+        let r = 0.62 * i.to_f32().sqrt()
+        w.add(DART, w.px + 5.0 + a.cos() * r, w.pz + a.sin() * r, 1.0)
+    }
 }
 
 /// Fill the arena for a measurement: `n` bodies, held at that number.

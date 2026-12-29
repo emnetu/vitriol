@@ -25,7 +25,7 @@ fn kind_glow(k: f32) -> vec3f {
   let q = corner(i); return Lamp(on_map(a.xz + q * 1.7), q, vec3f(0.2, 0.32, 0.42));
 }
 @vertex fn lamp_orb(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> Lamp {
-  let q = corner(i); return Lamp(on_map(a.xz + q * 2.0), q, vec3f(0.65, 0.06, 0.26));
+  let q = corner(i); return Lamp(on_map(a.xz + q * 2.0), q, vec3f(0.3, 0.025, 0.12));
 }
 @fragment fn lamp(v: Lamp) -> @location(0) vec4f {
   let d = 1.0 - sat(dot(v.uv, v.uv)); return vec4f(v.c * d * d, 0.0);
@@ -78,8 +78,8 @@ struct Splat { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1
   let sx = dot(b.xyz, F.right.xyz); let sy = dot(b.xyz, F.up.xyz);
   let l = length(vec2f(sx, sy));
   let d = select(vec2f(1.0, 0.0), vec2f(sx, sy) / max(l, 0.001), l > 0.1);
-  let long = 1.0 + min(l * 0.075, 1.5);
-  let w = (d * q.x * long + vec2f(-d.y, d.x) * q.y / sqrt(long)) * a.w * 2.1;
+  let long = 1.0 + min(l * 0.06, 1.2);
+  let w = (d * q.x * long + vec2f(-d.y, d.x) * q.y / sqrt(long)) * a.w * 1.62;
   let p = a.xyz + F.right.xyz * w.x + F.up.xyz * w.y;
   return Splat(F.vp * vec4f(p, 1.0), q, vec2f(b.w, dot(a.xyz - F.eye.xyz, fwd)));
 }

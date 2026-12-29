@@ -1,8 +1,8 @@
 // The host half of src/web.blood: loads the module and gives its exports plain names.
 const FIELDS = `phase t hp top level xp need kills offer0 offer1 offer2 needle halo arc nova
 speed reach area power haste vigor volatile d0 d1 d2 d3 alive frags boss bossStage hurt heat scale
-fallen px pz dist won`.split(/\s+/);
-const SET = { zoom: 1, gentle: 2, bot: 3, crush: 4, budget: 5, clock: 6, arm: 7, energy: 8, gift: 9 };
+fallen px pz dist won touch spit slam`.split(/\s+/);
+const SET = { zoom: 1, gentle: 2, bot: 3, crush: 4, budget: 5, clock: 6, arm: 7, energy: 8, gift: 9, lab: 10 };
 const PHASE = { title: 0, play: 1, level: 2, dead: 3, won: 4 };
 const MAX_BODIES = 2200, MAX_BITS = 24000;
 
@@ -11,7 +11,7 @@ class Core {
     const e = this.e = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports;
     e.__wasm_call_ctors?.();
     const buf = (n) => { const p = e.blood_alloc(n * 4, 16) >>> 0; if (!p) throw new Error('Out of memory'); return { p, n }; };
-    this.b = { state: buf(64), view: buf(80), bodies: buf(16 * MAX_BODIES), counts: buf(16), bits: buf(8 * MAX_BITS), stamps: buf(6 * 2400), cues: buf(256) };
+    this.b = { state: buf(64), view: buf(80), bodies: buf(16 * MAX_BODIES), counts: buf(16), bits: buf(8 * MAX_BITS), stamps: buf(6 * 2400), cues: buf(256), gov: buf(8) };
     this.h = e.vt_new((Math.random() * 4e9) >>> 0);
     this.s = {};
   }
@@ -38,6 +38,7 @@ class Core {
     return { counts: c, data: this.f32(bits, n * 8) };
   }
   stamps() { const { stamps } = this.b; const n = this.e.vt_stamps(this.h, stamps.p, stamps.n); return { n, data: this.f32(stamps, n * 6) }; }
+  govern(ms, busy) { const { gov } = this.b; this.e.vt_govern(this.h, ms, busy, gov.p, gov.n); return this.f32(gov); }
   cues() { const { cues } = this.b; const n = this.e.vt_cues(this.h, cues.p, cues.n); return this.f32(cues, n * 4); }
   mesh(kind) {
     const v = this.e.blood_alloc(4 * 8 * 4000, 16) >>> 0, x = this.e.blood_alloc(4 * 20000, 16) >>> 0;
