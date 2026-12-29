@@ -110,6 +110,8 @@ const EXPOSURE = 0.5;
     let d = g.xz - r.xy; let l = max(length(d), 0.01);
     bend += d / l * exp(-pow((l - r.z) / 1.1, 2.0)) * r.w;
   }
+  // It never bends you.
+  bend *= smoothstep(1.4, 4.0, length(g.xz - F.player.xy - vec2f(0.0, -0.7)));
   var uv = v.uv;
   if (dot(bend, bend) > 0.00001) {
     let q = F.vp * vec4f(g.x - bend.x * 1.0, 0.0, g.z - bend.y * 1.0, 1.0);

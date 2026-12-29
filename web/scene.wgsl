@@ -661,7 +661,7 @@ struct Pool { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
     return vec4f(vec3f(0.24, 0.225, 0.2) * (F.sunc.rgb * 0.6 + F.sky.rgb) * dust * 0.6 + vec3f(1.5, 1.05, 0.7) * reach, al);
   }
   let f = v.k.y;
-  let front = exp(-pow((d - f) * 16.0, 2.0)) * (1.0 - f);
+  let front = exp(-pow((d - f) * select(26.0, 8.0, d < f), 2.0)) * (1.0 - f) * (1.0 - f) * 0.55;
   let blow = pow(sat(1.0 - f * 3.2), 2.0) * smoothstep(1.0, 0.0, d) * mix(1.0, 0.3, F.lit.w);
   return vec4f(vec3f(1.0, 0.95, 0.88) * front * 1.1 + vec3f(5.5, 3.6, 2.0) * blow, sat(front * 0.8 + blow));
 }
