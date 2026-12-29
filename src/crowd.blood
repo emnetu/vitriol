@@ -4,7 +4,7 @@ namespace vitriol
 /// Health grows with the clock; the player grows faster.
 pub fn toughness(t: f32) -> f32 {
     let m = t / 60.0
-    1.0 + m * 0.42 + m * m * 0.13
+    1.0 + m * 0.35 + m * m * 0.06 + m * m * m * 0.0087
 }
 
 /// How much spit may be in the air at once, the boss's aside. There is always a way through.
