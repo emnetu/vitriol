@@ -52,9 +52,9 @@ async function start() {
   }));
 
   // ---- moving between screens
-  const begin = () => { sound.wake(); paused = false; keys.clear(); fingers.clear(); core.begin(+(Q.get('seed') ?? 0) || (Math.random() * 4e9) >>> 0); gpu.wipe = true; setup(); refresh(); };
+  const begin = () => { sound.wake(); paused = false; keys.clear(); letGo(); core.begin(+(Q.get('seed') ?? 0) || (Math.random() * 4e9) >>> 0); gpu.wipe = true; setup(); refresh(); };
   const title = () => { paused = false; core.title((Math.random() * 4e9) >>> 0); core.set('clock', 130); for (const a of [2, 12, 22, 32]) core.set('arm', a); gpu.wipe = true; refresh(); };
-  const pause = (on) => { if (core.s.phase !== PHASE.play && on) return; paused = on; keys.clear(); fingers.clear(); show($('#pause'), on); document.body.classList.toggle('playing', !on); if (on) $('#resume').focus(); else document.activeElement?.blur(); };
+  const pause = (on) => { if (core.s.phase !== PHASE.play && on) return; paused = on; keys.clear(); letGo(); show($('#pause'), on); document.body.classList.toggle('playing', !on); if (on) $('#resume').focus(); else document.activeElement?.blur(); };
   // Thumbs are already down when a level comes, so they get longer before a tap counts.
   const settle = () => performance.now() - pickedAt < (touch ? 450 : 220);
   const choose = (i) => { if (core.s.phase !== PHASE.level || settle()) return; core.take(i); sound.play(17); keys.pressed = false; phase = -1; refresh(); };
@@ -132,31 +132,52 @@ async function start() {
   // iOS only lets sound start as a finger lifts.
   for (const k of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(k, () => sound.wake());
 
-  // ---- pointing. A mouse aims at the spot under it. On a phone a finger lands anywhere and its drag, in
-  // any direction, steers and aims at once. A second finger, if you want one, takes over the aim.
+  // ---- pointing. A mouse aims at the spot under it. A phone has two joysticks: left moves, right aims and
+  // fires. Each takes any touch on its half of the screen and jumps to where the thumb lands.
   let touch = false;
-  const hands = (on) => { touch = on; document.body.classList.toggle('touch', on); };
+  // The size of the screen as it is played. A phone held upright gets the game turned a quarter, so it is
+  // always wide, even with the phone's rotation locked.
+  let wide = 1, high = 1, turned = false;
+  const shape = () => {
+    turned = touch && innerHeight > innerWidth; wide = turned ? innerHeight : innerWidth; high = turned ? innerWidth : innerHeight;
+    const { classList: c, style } = document.body; c.toggle('turned', turned); c.toggle('short', high <= 480); c.toggle('tall', wide <= high);
+    style.width = turned ? wide + 'px' : ''; style.height = turned ? high + 'px' : '';
+  };
+  const spot = (e) => turned ? [e.clientY, innerWidth - e.clientX] : [e.clientX, e.clientY];
+  const hands = (on) => { touch = on; document.body.classList.toggle('touch', on); shape(); };
+  addEventListener('resize', () => { shape(); letGo(); });
   hands(matchMedia('(pointer:coarse)').matches);
   const mouse = { on: false, x: 0, y: 0 };
-  const TURN = 7, GO = 16, FULL = 46, SPAN = 60; // Drag in page pixels: starts to aim, starts to walk, runs flat out, longest.
-  const fingers = new Map();
-  const drag = (f, x, y) => {
-    let dx = x - f.ox, dy = y - f.oy; const l = Math.hypot(dx, dy);
-    // The start follows a finger that wanders off, so turning round is always one short stroke.
-    if (l > SPAN) { f.ox += dx * (1 - SPAN / l); f.oy += dy * (1 - SPAN / l); dx *= SPAN / l; dy *= SPAN / l; }
-    f.l = Math.min(l, SPAN); if (f.l > TURN) { f.x = dx / f.l; f.y = dy / f.l; f.on = true; }
+  const DEAD = 7, FULL = 40, SPAN = 46; // Travel in page pixels: starts to count, counts in full, longest.
+  const stick = (el) => ({ el, id: null, ox: 0, oy: 0, x: 0, y: 0, l: 0 });
+  const sticks = { move: stick($('#move')), aim: stick($('#aim')) }, both = Object.values(sticks);
+  const place = (k) => {
+    const { el } = k, held = k.id !== null, set = (n, v) => el.style.setProperty(n, v);
+    el.classList.toggle('held', held); el.classList.toggle('on', held && k.l > DEAD);
+    set('--x', held ? k.ox - el.offsetLeft - el.offsetWidth / 2 + 'px' : '0px'); set('--y', held ? k.oy - el.offsetTop - el.offsetHeight / 2 + 'px' : '0px');
+    set('--dx', k.x * k.l + 'px'); set('--dy', k.y * k.l + 'px');
+    if (k.l > DEAD) set('--turn', Math.atan2(k.x, -k.y) + 'rad');
+  };
+  const drop = (k) => { k.id = null; k.x = k.y = k.l = 0; place(k); };
+  const letGo = () => both.forEach(drop);
+  const drag = (k, x, y) => {
+    let dx = x - k.ox, dy = y - k.oy; const l = Math.hypot(dx, dy);
+    // The dial follows a thumb that wanders off, so turning round is always one short stroke.
+    if (l > SPAN) { k.ox += dx * (1 - SPAN / l); k.oy += dy * (1 - SPAN / l); }
+    k.l = Math.min(l, SPAN); if (l > 0) { k.x = dx / l; k.y = dy / l; } place(k);
   };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') { hands(false); return; }
     e.preventDefault(); if (!touch) hands(true);
     if (phase !== PHASE.play || paused) return;
-    if (fingers.size < 2) fingers.set(e.pointerId, { ox: e.clientX, oy: e.clientY, x: 0, y: 0, l: 0, on: false });
+    const [x, y] = spot(e), k = x < wide / 2 ? sticks.move : sticks.aim;
+    if (k.id === null) { k.id = e.pointerId; k.ox = x; k.oy = y; place(k); }
   });
   addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse') { if (touch) hands(false); mouse.on = true; mouse.x = e.clientX; mouse.y = e.clientY; return; }
-    const f = fingers.get(e.pointerId); if (f) drag(f, e.clientX, e.clientY);
+    for (const k of both) if (k.id === e.pointerId) drag(k, ...spot(e));
   });
-  const lift = (e) => { fingers.delete(e.pointerId); };
+  const lift = (e) => { for (const k of both) if (k.id === e.pointerId) drop(k); };
   addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
   // Stops the page scrolling, zooming or selecting under a thumb.
   for (const k of ['touchstart', 'touchmove']) canvas.addEventListener(k, (e) => e.preventDefault(), { passive: false });
@@ -167,15 +188,15 @@ async function start() {
   function point(mx, mz) {
     const s = core.s;
     if (touch) {
-      const [lead, other] = fingers.values(), f = other?.on ? other : lead;
-      // Lift the finger and you stand still, weapons quiet.
-      if (f?.on) core.aim(f.x, f.y, 5 + 6 * Math.min(1, f.l / SPAN), true); else core.aim(mx, mz, 8, false);
+      const k = sticks.aim;
+      // With the right thumb up the weapons are quiet and you face the way you run.
+      if (k.l > DEAD) core.aim(k.x, k.y, 4 + 8 * k.l / SPAN, true); else core.aim(mx, mz, 8, false);
       return;
     }
     const e = gpu.eye;
     if (!mouse.on || !e) { core.aim(mx, mz, 8, true); return; }
     // From the eye through the pointer to the height the glass flies at.
-    const u = (mouse.x / innerWidth * 2 - 1) * 0.3346 * innerWidth / innerHeight, v = (1 - mouse.y / innerHeight * 2) * 0.3346;
+    const u = (mouse.x / wide * 2 - 1) * 0.3346 * wide / high, v = (1 - mouse.y / high * 2) * 0.3346;
     const [ex, ey, ez, , rx, ry, rz, , ux, uy, uz] = e;
     const bx = ry * uz - rz * uy, by = rz * ux - rx * uz, bz = rx * uy - ry * ux;
     const dx = rx * u + ux * v - bx, dy = ry * u + uy * v - by, dz = rz * u + uz * v - bz;
@@ -185,7 +206,9 @@ async function start() {
   const zoom = (d) => { opt.zoom = Math.min(1.5, Math.max(0.62, opt.zoom + d)); core.set('zoom', opt.zoom); store.set('zoom', opt.zoom); };
   addEventListener('wheel', (e) => { e.preventDefault(); if (phase === PHASE.play) zoom(Math.max(-0.12, Math.min(0.12, e.deltaY * 0.0016))); }, { passive: false });
   addEventListener('contextmenu', (e) => e.preventDefault());
-  $('#start').onclick = begin; $('#retry').onclick = begin; $('#again').onclick = begin; $('#resume').onclick = () => pause(false);
+  // Where the browser allows it (Android), playing also fills the screen and holds it sideways.
+  const fill = async () => { if (!touch || !screen.orientation?.lock || document.fullscreenElement) return; try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); } catch {} };
+  $('#start').onclick = () => { fill(); begin(); }; $('#retry').onclick = begin; $('#again').onclick = begin; $('#resume').onclick = () => pause(false);
   $('#quit').onclick = title; $('#home').onclick = title;
 
   // ---- the loop
@@ -193,16 +216,16 @@ async function start() {
   let last = performance.now(), px = 0, pz = 0, share = 1, busy = 0, shown = 0, rung = 0, drawn = true, since = 0;
   const MOST = 3.3e6; // Pixels at full quality; a Retina screen has more than it needs.
   const fit = () => {
-    const dpr = Math.min(devicePixelRatio, 2), full = innerWidth * innerHeight * dpr * dpr, k = dpr * Math.min(1, Math.sqrt(MOST / full)) * +(Q.get('scale') ?? 1) * share;
-    const w = Math.max(320, Math.round(innerWidth * k)), h = Math.max(200, Math.round(innerHeight * k));
+    const dpr = Math.min(devicePixelRatio, 2), full = wide * high * dpr * dpr, k = dpr * Math.min(1, Math.sqrt(MOST / full)) * +(Q.get('scale') ?? 1) * share;
+    const w = Math.max(320, Math.round(wide * k)), h = Math.max(200, Math.round(high * k));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   };
   function step(dt) {
     fit();
     const t0 = performance.now(), run = paused ? 0 : dt;
     if (!paused) {
-      const [lead] = fingers.values(), go = lead?.on ? Math.min(1, Math.max(0, (lead.l - GO) / (FULL - GO))) : 0;
-      const mx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + (go && lead.x * go), mz = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') + (go && lead.y * go);
+      const { move } = sticks, go = Math.min(1, Math.max(0, (move.l - DEAD) / (FULL - DEAD)));
+      const mx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + move.x * go, mz = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') + move.y * go;
       look.aims = phase !== PHASE.title;
       if (phase === PHASE.play && !Q.has('bot')) point(mx, mz);
       core.frame(run, mx, mz);

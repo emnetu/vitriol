@@ -25,14 +25,15 @@ Chrome or Edge, or Safari 26.
 
 | Phone | |
 | --- | --- |
-| Drag one finger, anywhere, any direction | Move and aim that way |
-| Drag only a little | Turn and fire without moving |
-| Lift | Stop moving and firing |
-| Second finger | Aim apart from moving |
+| Left joystick | Move |
+| Right joystick | Aim and fire. Let go to stop firing |
 | Tap | Choose an upgrade, pause |
 
-On a phone nothing is drawn for the controls. A drag counts from where the finger landed, and that point
-follows a finger that travels far, so turning round is always one short stroke.
+The game is always played sideways on a phone. If the phone is held upright, or its rotation is locked, the
+picture is turned a quarter, so just turn the phone.
+
+A joystick takes any touch on its half of the screen and jumps to where your thumb lands. It follows a thumb
+that travels far, so turning round is always one short stroke.
 
 "Less shake and flashing" is on the start and pause screens. It follows your system's reduced motion
 setting the first time.
