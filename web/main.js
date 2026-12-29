@@ -11,7 +11,7 @@ const CARDS = [
   { name: 'Arc', art: '<path d="M4 7l9 5-4 5 11 1-4 6 12 3"/><circle cx="4" cy="7" r="1.6"/><circle cx="28" cy="27" r="1.6"/>', arm: 1, text: ['A live arc leaps through seven bodies.', 'Leaps through thirteen.', 'Leaps through twenty, more often.', 'Two arcs at once, twenty-eight leaps each.'] },
   { name: 'Collapse', art: '<circle cx="16" cy="16" r="3"/><circle cx="16" cy="16" r="12"/><path d="M16 1v6M16 25v6M1 16h6M25 16h6"/>', arm: 1, text: ['Drags the crowd into one point, then lets go.', 'A wider, harder blast.', 'Two at a time.', 'Three at a time, and wider still.'] },
   { name: 'Quickness', art: '<path d="M5 8l8 8-8 8M15 8l8 8-8 8"/>', text: 'Move 12% faster.' },
-  { name: 'Reach', art: '<path d="M16 5v8M16 19v8M5 16h8M19 16h8M13 10l3 3 3-3M13 22l3-3 3 3M10 13l3 3-3 3M22 13l-3 3 3 3"/>', text: 'Draw energy from 50% further away.' },
+  { name: 'Reach', art: '<path d="M16 5v8M16 19v8M5 16h8M19 16h8M13 10l3 3 3-3M13 22l3-3 3 3M10 13l3 3-3 3M22 13l-3 3 3 3"/>', text: 'Draw energy from 40% further away.' },
   { name: 'Breadth', art: '<path d="M4 12V4h8M28 12V4h-8M4 20v8h8M28 20v8h-8"/><circle cx="16" cy="16" r="3"/>', text: 'Blades, arcs and blasts cover 12% more ground.' },
   { name: 'Force', art: '<path d="M16 3l5 13-5 13-5-13Z"/><path d="M11 16h10"/>', text: 'All weapons hit 25% harder.' },
   { name: 'Haste', art: '<circle cx="16" cy="16" r="12"/><path d="M16 8v8l6 4"/>', text: 'All weapons work 16% faster.' },

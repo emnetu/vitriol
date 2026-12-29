@@ -3,8 +3,8 @@ namespace vitriol
 
 /// Crowd size to hold, by half minute.
 const QUOTA: [f32; 21] = [
-    16.0, 52.0, 105.0, 160.0, 230.0, 310.0, 390.0, 480.0, 580.0, 690.0, 800.0
-    910.0, 1030.0, 1160.0, 1290.0, 1430.0, 1570.0, 1720.0, 1860.0, 1980.0, 2000.0
+    16.0, 52.0, 105.0, 155.0, 210.0, 270.0, 330.0, 395.0, 465.0, 545.0, 640.0
+    745.0, 860.0, 990.0, 1130.0, 1290.0, 1460.0, 1640.0, 1820.0, 1980.0, 2000.0
 ]
 
 pub fn quota(t: f32) -> f32 {
@@ -221,6 +221,11 @@ pub fn World.take(mut w: World, slot: u32) -> bool {
     // Come back swinging: a ring of force and a moment of safety.
     w.safe = 1.0
     w.scale = 0.15
+    // The energy lying around comes with it.
+    for i in 0..w.gems.len() {
+        let g = w.gems[i]
+        if g.pull == 0.0 && hyp(g.x - w.px, g.z - w.pz) < 13.0 { w.gems[i].pull = 0.01 }
+    }
     w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 7.0, push: 24.0, dmg: 0.0 })
     w.rings.push(Ring { x: w.px, z: w.pz, r: 0.5, speed: 24.0, power: 0.7, age: 0.0, life: 0.4 })
     w.flash(w.px, w.pz, 11.0, 3.0, 0.6, 0.85, 1.0, 0.4)
@@ -242,7 +247,7 @@ pub fn World.dodge(mut w: World, dt: f32) {
         o.life -= dt
         o.x += o.vx * dt
         o.z += o.vz * dt
-        let hit = hyp(o.x - w.px, o.z - w.pz) < o.r + 0.36 && w.phase == PLAY
+        let hit = hyp(o.x - w.px, o.z - w.pz) < o.r + 0.2 && w.phase == PLAY
         if hit { w.wound(9.0, o.vx * 0.1, o.vz * 0.1, 1) }
         if hit || o.life <= 0.0 {
             w.flash(o.x, o.z, 2.0, 1.2, 1.0, 0.1, 0.4, 0.15)
@@ -261,12 +266,14 @@ pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32, by: u64) {
     w.tolls[by] += dmg
     w.hp -= dmg
     w.hurt = 1.0
-    w.safe = 0.16
+    w.safe = 0.5
     w.regen = 3.0
     w.jolt(0.32)
     w.cue(10, w.px, 0.8, w.rng.span(0.94, 1.06))
     w.pvx += dx * 5.0
     w.pvz += dz * 5.0
+    // Every wound throws the nearest bodies back, so being caught is a cost and not a sentence.
+    w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 4.6, push: 20.0, dmg: 0.0 })
     if w.hp <= 0.0 {
         w.hp = 0.0
         w.phase = DEAD

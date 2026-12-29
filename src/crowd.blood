@@ -7,6 +7,9 @@ pub fn toughness(t: f32) -> f32 {
     1.0 + m * 0.42 + m * m * 0.13
 }
 
+/// How much spit may be in the air at once, the boss's aside. There is always a way through.
+pub fn volley(t: f32) -> u64 { (3.0 + t / 45.0).to_u64() }
+
 pub fn World.add(mut w: World, kind: u32, x: f32, z: f32, grow: f32) -> bool {
     if w.en.len() >= MAX_EN { return false }
     let k = kind.to_u64()
@@ -85,11 +88,14 @@ pub fn World.crowd(mut w: World, dt: f32) {
                 if e.cool < 0.7 && d < 19.0 {
                     e.charge = sat(1.0 - e.cool / 0.7)
                     go *= 0.25
-                    if e.cool <= 0.0 {
+                    if e.cool <= 0.0 && w.orbs.len() >= volley(w.t) {
+                        // Enough is in the air already: hold the breath and wait.
+                        e.cool = w.rng.span(0.3, 1.2)
+                    } else if e.cool <= 0.0 {
                         e.cool = w.rng.span(4.2, 7.0)
                         e.charge = 0.0
                         e.sv -= 9.0
-                        if hunted { w.spit(e.x, e.z, ux, uz, 7.0) }
+                        if hunted { w.spit(e.x, e.z, ux, uz, 6.4) }
                     }
                 } else if e.cool < 0.7 {
                     e.cool = 0.7
