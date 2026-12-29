@@ -74,7 +74,7 @@ fn World.needles(mut w: World, dt: f32) {
                     life: 0.44, dmg: N_DMG[lv], pierce: N_PIERCE[lv], last: -1.0
                 })
             }
-            w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 3.2, 0.5, 0.55, 0.8, 1.0, 0.07)
+            w.flash(w.px + a.sin() * 0.9, w.pz + a.cos() * 0.9, 2.6, 0.22, 1.0, 0.9, 0.75, 0.07)
             w.cue(0, w.px, 0.3, w.rng.span(0.94, 1.08))
         }
     }

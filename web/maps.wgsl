@@ -44,20 +44,27 @@ struct Spot { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1)
   let q = corner(i);
   let l = length(b);
   let dir = select(vec2f(1.0, 0.0), b / max(l, 0.001), l > 0.01);
-  let p = a.xy + (dir * (q.x * (1.0 + l * mix(0.7, 1.7, sat(a.z - 0.2))) + l * 0.5) + vec2f(-dir.y, dir.x) * q.y * (1.0 - 0.3 * l)) * a.z * 1.15;
+  let p = a.xy + (dir * (q.x * (1.0 + l * mix(0.25, 1.5, sat(a.z - 0.2))) + l * 0.5) + vec2f(-dir.y, dir.x) * q.y * (1.0 - 0.3 * l)) * a.z * 1.15;
   let n = p / FLOOR * 2.0;
-  return Spot(vec4f(n.x, -n.y, 0.0, 1.0), q, vec4f(min(0.55 + a.z * 0.38, 1.0), a.w, h21(a.xy), l));
+  return Spot(vec4f(n.x, -n.y, 0.0, 1.0), q, vec4f(min(0.81 + a.z * 0.13, 0.94), a.w, h21(a.xy), l));
 }
 // A splash. Small drops land as beads; big ones throw fingers, longest the way they were going.
 @fragment fn stain_paint(v: Spot) -> @location(0) vec4f {
-  let s = v.k.z * 90.0; let big = smoothstep(0.62, 0.95, v.k.x);
-  var q = v.uv; q.x += 0.12; q *= 1.0 + vec2f(0.0, 0.35 * sat(-q.x) * v.k.w);
+  let s = v.k.z * 90.0; let big = smoothstep(0.835, 0.93, v.k.x);
+  var q = v.uv; q.x += 0.14 * v.k.w;
   let d = length(q); let a = atan2(q.y, q.x);
-  let lobe = 0.5 + 0.5 * sin(a * 2.0 + s) * sin(a * 3.0 - s * 1.7);
-  let finger = pow(0.5 + 0.5 * sin(a * (5.0 + floor(v.k.z * 4.0)) + s + 1.3 * sin(a * 3.0 + s)), 4.0);
-  let ahead = mix(1.0, 0.45 + 0.55 * sat(0.55 + 0.45 * cos(a)), sat(v.k.w));
-  let reach = mix(0.46 + 0.16 * lobe, 0.36 + 0.2 * lobe + 0.42 * finger, big) * ahead;
-  let m = smoothstep(reach, reach * 0.4, d);
+  let lobe = 0.5 + 0.5 * sin(a * 2.0 + s) * sin(a * 3.0 - s * 1.7) + 0.22 * sin(a * 7.0 + s * 2.3);
+  // A body of fluid, then threads thrown out of it, each ending in the bead that pulled it.
+  let ahead = mix(1.0, 0.4 + 0.6 * sat(0.5 + 0.5 * cos(a)), sat(v.k.w));
+  let n = 9.0 + floor(v.k.z * 9.0); let u = (a / TAU + 0.5) * n; let i = floor(u);
+  let r1 = h11(i * 3.7 + s); let r2 = h11(i * 5.9 + s + 2.0);
+  let off = (fract(u) - 0.3 - 0.4 * r2) * TAU / n * d;
+  let far = (0.42 + 0.5 * r1 * r1) * ahead;
+  let thread = 0.012 + 0.05 * sat(1.0 - d / far);
+  let bead = 0.02 + 0.035 * r2;
+  let fling = max((1.0 - smoothstep(thread * 0.4, thread, abs(off))) * step(d, far) * step(0.25, r1), (1.0 - smoothstep(bead * 0.5, bead, length(vec2f(off, d - far)))) * step(0.1, r1));
+  let reach = mix(0.5 + 0.2 * lobe, 0.3 + 0.2 * lobe, big) * ahead;
+  let m = max(smoothstep(reach, reach * 0.45, d), fling * big * 0.9);
   return vec4f(v.k.x * m, v.k.y * m * 0.8, 0.0, 0.0);
 }
 @fragment fn stain_fade() -> @location(0) vec4f { return S; }

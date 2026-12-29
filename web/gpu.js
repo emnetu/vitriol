@@ -210,11 +210,11 @@ class Gpu {
 
     // Stains cool in a second and dry over a minute or so. Taking a little away in steps keeps it cheap.
     this.wait = (this.wait ?? 0) + dt;
-    const fade = this.wait > 0.24;
+    const fade = this.wait > 0.15;
     if (stamps.n || fade || this.wipe) {
       p = begin(this.stain, undefined, this.wipe ? 'clear' : 'load');
       if (fade && !this.wipe) {
-        q.writeBuffer(this.fadeU, 0, new Float32Array([1.01 / 255, Math.max(this.wait * 0.11, 1.01 / 255), 0, 0]));
+        q.writeBuffer(this.fadeU, 0, new Float32Array([(Math.floor(this.wait / 0.15) + 0.01) / 255, Math.max(this.wait * 0.11, 1.01 / 255), 0, 0]));
         this.wait = 0;
         p.setPipeline(P.fade); p.setBindGroup(1, this.gFade); p.draw(3);
       }
@@ -258,13 +258,13 @@ class Gpu {
     if (n[DROP]) { p.setPipeline(P.fluid); p.draw(3); }
     quads(p, P.trail, BLADE, 36); quads(p, P.shot, SHOT); quads(p, P.puff, PUFF); quads(p, P.seed, NOVA);
     quads(p, P.bolt, BOLT, 32); quads(p, P.spark, EMBER);
+    quads(p, P.orb, ORB);
     // You are drawn again nearer than anything else, so no crowd or cloud can hide you.
     p.setViewport(0, 0, this.w, this.h, 0, 0.02);
     solid(P.figure, MESH.figure, this.bitB, 0, alive);
     p.setViewport(0, 0, this.w, this.h, 0.02, 0.04);
     solid(P.hull, MESH.figure, this.bitB, 0, alive);
     p.setViewport(0, 0, this.w, this.h, 0, 1);
-    quads(p, P.orb, ORB);
     p.end();
 
     this.mips.forEach((m, i) => this.pass(enc, m, i ? P.down : P.first, [this.g0, this.gDown[i]]));

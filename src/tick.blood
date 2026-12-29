@@ -92,7 +92,7 @@ fn World.step(mut w: World, dt: f32, ix: f32, iz: f32) {
         w.phase = LEVEL
         w.deal()
         w.cue(9, w.px, 0.9, 1.0)
-        w.flash(w.px, w.pz, 9.0, 2.5, 0.5, 0.9, 1.0, 0.5)
+        w.flash(w.px, w.pz, 7.0, 0.9, 1.0, 0.9, 0.72, 0.5)
     }
 }
 
@@ -120,6 +120,16 @@ fn World.walk(mut w: World, dt: f32, ix: f32, iz: f32) {
     w.pvz += (z * go - w.pvz) * k
     w.px += w.pvx * dt
     w.pz += w.pvz * dt
+    // Nobody stands on the Vessel's coal.
+    for i in 0..w.en.len() {
+        let e = w.en[i]
+        if e.kind != BOSS || e.dying > 0.0 { continue }
+        let d = hyp(w.px - e.x, w.pz - e.z).max(0.01)
+        if d < e.r * 0.8 {
+            w.px = e.x + (w.px - e.x) / d * e.r * 0.8
+            w.pz = e.z + (w.pz - e.z) / d * e.r * 0.8
+        }
+    }
     let r = hyp(w.px, w.pz)
     if r > ARENA {
         w.px *= ARENA / r

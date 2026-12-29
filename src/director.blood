@@ -240,7 +240,7 @@ pub fn World.take(mut w: World, slot: u32) -> bool {
     }
     w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 7.0, push: 24.0, dmg: 0.0 })
     w.rings.push(Ring { x: w.px, z: w.pz, r: 0.5, speed: 24.0, power: 0.7, age: 0.0, life: 0.4 })
-    w.flash(w.px, w.pz, 11.0, 3.0, 0.6, 0.85, 1.0, 0.4)
+    w.flash(w.px, w.pz, 9.0, 0.8, 1.0, 0.9, 0.72, 0.4)
     true
 }
 
@@ -292,7 +292,7 @@ pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32, by: u64) {
         w.fallen = 0.0
         w.linger(0.12, 1.1)
         w.jolt(1.0)
-        w.flash(w.px, w.pz, 16.0, 7.0, 0.7, 0.9, 1.0, 0.9)
+        w.flash(w.px, w.pz, 16.0, 3.0, 1.0, 0.9, 0.75, 0.9)
         w.rings.push(Ring { x: w.px, z: w.pz, r: 0.3, speed: 26.0, power: 1.0, age: 0.0, life: 0.6 })
         w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 9.0, push: 30.0, dmg: 0.0 })
         w.shatter(w.px, w.pz, 0.9, 0.0, 0.0, 16.0, 3.0)
