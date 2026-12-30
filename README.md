@@ -2,9 +2,15 @@
 
 **Hold out for ten minutes. Then break what comes for you.**
 
-[![Gameplay: glass needles, circling blades and small black holes tear through a crowd of black oil creatures on a stone sundial](docs/loop.webp)](docs/gameplay.mp4)
+<a href="https://emnetu.github.io/vitriol/"><img src="docs/play.png" width="560" alt="Play Vitriol now, in your browser, on a computer or phone. Nothing to install."></a>
 
-[Watch the video with sound](docs/gameplay.mp4)
+### ▶ [emnetu.github.io/vitriol](https://emnetu.github.io/vitriol/)
+
+You need a browser with WebGPU: a current Chrome or Edge, or Safari 26. On a phone, turn it sideways.
+
+[![Gameplay: glass needles, circling blades and small black holes tear through a crowd of black oil creatures on a stone sundial. Click to play.](docs/loop.webp)](https://emnetu.github.io/vitriol/)
+
+[Watch 38 seconds of it with sound](https://emnetu.github.io/vitriol/gameplay.mp4)
 
 Vitriol is a survivor game for the browser. Hundreds, then thousands, of creatures made of black oil and
 obsidian pour onto a giant stone sundial. You move, you aim, and you pick one of three upgrades each time
@@ -16,16 +22,7 @@ The game's rules, its 3D shapes and its sounds are all made in code, written in
 [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. WebGPU draws it. There are no
 image, model or sound files.
 
-## Play
-
-    git clone https://github.com/emnetu/vitriol.git
-    cd vitriol
-    ./run.sh
-
-This opens the game at http://localhost:8014, on your machine only. The whole game is one file, so you can
-also download [`dist/index.html`](dist/index.html) and double-click it.
-
-You need a browser with WebGPU: a current Chrome or Edge, or Safari 26.
+## Controls
 
 | | Computer | Phone |
 | --- | --- | --- |
@@ -72,10 +69,20 @@ colour has one job:
 | Orange | Heat inside a body: hurt, winding up, or breaking apart |
 | Teal | Energy to collect |
 
+## Run it on your own machine
+
+    git clone https://github.com/emnetu/vitriol.git
+    cd vitriol
+    ./run.sh
+
+This opens the game at http://localhost:8014, on your machine only. The whole game is one file, so you can
+also download [`dist/index.html`](dist/index.html) and double-click it.
+
 ## Build
 
     ./build.sh      # compile and pack everything into dist/index.html
     blood test      # run the rules tests, no browser needed
+    ./publish.sh    # put the built game online, for whoever can push to this repository
 
 You need Python 3, Blood 0.0.26 (pinned in `package.blood`), and Clang 19 or newer with `wasm-ld`. Apple's
 own Clang can't target WebAssembly, so on a Mac run `brew install llvm lld` first. `build.sh` finds the
@@ -128,7 +135,7 @@ The targets are 60 frames a second with 2,000 enemies and 20,000 fragments. The 
 measured on a real graphics chip yet. The simulation alone takes a median of 1.05 ms a frame at that load on
 a Linux server. When frames slow down, the game lowers its resolution and effects by itself.
 
-To measure it on your machine, open `dist/index.html?play&bot&crush=2000&arm=4&arm=14&arm=24&arm=34&meter`.
+To measure it on your machine, open `https://emnetu.github.io/vitriol/?play&bot&crush=2000&arm=4&arm=14&arm=24&arm=34&meter`.
 Add `&fixed` to turn automatic quality off.
 
 The video above was drawn frame by frame, with a script at the controls, so it says nothing about speed.
