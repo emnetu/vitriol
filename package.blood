@@ -1,0 +1,12 @@
+/// Vitriol: a ten-minute survivor for the browser. Everything that decides anything lives here and
+/// compiles to one WebAssembly module with no imports; `web/` only draws, plays and listens.
+Package {
+    name: "vitriol"
+    version: "0.1.0"
+    src: "src"
+    entry: "vitriol.version"
+    deps: []
+    caps: []
+    ffi: Ffi { symbols: ["vt_*"] }
+    toolchain: "0.0.26"
+}

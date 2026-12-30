@@ -1,0 +1,73 @@
+/// Keeps the frame rate by giving things up in order: resolution, fragments and light first, and
+/// the size of the crowd only when nothing else is left.
+namespace vitriol
+
+pub const RUNGS: u64 = 7
+/// Best to worst: share of full resolution, share of the fragments, light detail, share of the crowd.
+const G_SCALE: [f32; 7] = [1.0, 0.85, 0.75, 0.66, 0.58, 0.5, 0.5]
+const G_FRAGS: [f32; 7] = [1.0, 1.0, 0.8, 0.6, 0.45, 0.3, 0.25]
+const G_LIGHT: [f32; 7] = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+const G_CROWD: [f32; 7] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.7]
+
+@derive(Copy)
+pub struct Governor {
+    rung: u64
+    /// Smoothed frame time in milliseconds.
+    ms: f32
+    slow: f32, fast: f32
+    /// Seconds before the next change, and before daring to climb again.
+    wait: f32, shy: f32, climb: f32
+}
+
+pub fn Governor.new() -> Governor { Governor { rung: 0, ms: 12.0, slow: 0.0, fast: 0.0, wait: 1.0, shy: 0.0, climb: 0.0 } }
+
+/// Take one frame that took `ms`, of which the machine was busy for `busy` (0 if unknown).
+/// True when the rung changed.
+pub fn Governor.step(mut g: Governor, ms: f32, busy: f32) -> bool {
+    // A tab in the background, or a stall while loading, says nothing.
+    if ms > 250.0 || ms <= 0.0 { return false }
+    let dt = ms / 1000.0
+    g.ms += (ms - g.ms) * ease(4.0, dt)
+    g.wait -= dt
+    g.shy -= dt
+    g.climb += dt
+    // A screen that only refreshes 30 times a second is slow without being busy.
+    let idle = busy > 0.0 && busy < 11.0
+    g.slow = if g.ms > 18.2 && !idle { g.slow + dt } else { 0.0 }
+    g.fast = if (g.ms < 17.4 && (busy == 0.0 || busy < 9.5)) || idle { g.fast + dt } else { 0.0 }
+    if g.wait > 0.0 { return false }
+    if g.slow > 0.6 && g.rung + 1 < RUNGS {
+        // Fell straight after climbing: that rung is out of reach for a while.
+        if g.climb < 6.0 { g.shy = 45.0 }
+        g.rung += if g.ms > 30.0 && g.rung + 2 < RUNGS { 2 } else { 1 }
+        g.wait = 1.2
+        g.slow = 0.0
+        g.fast = 0.0
+        return true
+    }
+    if g.fast > (if busy > 0.0 { 4.0 } else { 12.0 }) && g.rung > 0 && g.shy <= 0.0 {
+        g.rung -= 1
+        g.wait = 1.2
+        g.fast = 0.0
+        g.climb = 0.0
+        return true
+    }
+    false
+}
+
+/// Feed the governor and apply what it decides; `o` gets resolution, fragments, light, crowd, rung.
+@export("vt_govern")
+pub fn vt_govern(h: u64, ms: f32, busy: f32, mut o: [f32]) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.gov.step(ms, busy)
+    let k = w.gov.rung
+    w.budget = G_FRAGS[k]
+    w.thin = G_CROWD[k]
+    if o.len() < 5 { return }
+    o[0] = G_SCALE[k]
+    o[1] = G_FRAGS[k]
+    o[2] = G_LIGHT[k]
+    o[3] = G_CROWD[k]
+    o[4] = k.to_f32()
+}
