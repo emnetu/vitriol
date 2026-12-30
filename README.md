@@ -2,11 +2,10 @@
 
 **Hold out for ten minutes. Then break what comes for you.**
 
-<a href="https://emnetu.github.io/vitriol/"><img src="docs/play.png" width="560" alt="Play Vitriol now, in your browser, on a computer or phone. Nothing to install."></a>
+<a href="https://emnetu.github.io/vitriol/"><img src="docs/play-button.png" width="164" alt="Play Vitriol"></a>
 
-### ▶ [emnetu.github.io/vitriol](https://emnetu.github.io/vitriol/)
-
-You need a browser with WebGPU: a current Chrome or Edge, or Safari 26. On a phone, turn it sideways.
+Plays in your browser at [emnetu.github.io/vitriol](https://emnetu.github.io/vitriol/), on a computer or phone. It needs a current Chrome
+or Edge, or Safari 26.
 
 [![Gameplay: glass needles, circling blades and small black holes tear through a crowd of black oil creatures on a stone sundial. Click to play.](docs/loop.webp)](https://emnetu.github.io/vitriol/)
 
