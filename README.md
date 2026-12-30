@@ -1,56 +1,90 @@
 # Vitriol
 
-A ten-minute survivor game written in [Blood](https://github.com/anomalyco/blood), compiled to
-WebAssembly and drawn with WebGPU. You move and you aim: nothing looks for
-a target on its own. Choose upgrades, hold out for ten minutes and then break the Vessel.
+**Hold out for ten minutes. Then break what comes for you.**
+
+[![Gameplay: glass needles, circling blades and small black holes tear through a crowd of black oil creatures on a stone sundial](docs/loop.webp)](docs/gameplay.mp4)
+
+[Watch the video with sound](docs/gameplay.mp4)
+
+Vitriol is a survivor game for the browser. Hundreds, then thousands, of creatures made of black oil and
+obsidian pour onto a giant stone sundial. You move, you aim, and you pick one of three upgrades each time
+you level up. By the end you are carving holes in a crowd of nearly 2,000.
+
+Nothing aims for you. If you stand still, you last about twenty seconds.
+
+The game's rules, its 3D shapes and its sounds are all made in code, written in
+[Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly. WebGPU draws it. There are no
+image, model or sound files.
 
 ## Play
 
+    git clone https://github.com/emnetu/vitriol.git
+    cd vitriol
     ./run.sh
 
-This serves the built game at http://localhost:8014 on this machine only and opens it. The build is a
-single file, so double-clicking `dist/index.html` works too. It needs a browser with WebGPU: a current
-Chrome or Edge, or Safari 26.
+This opens the game at http://localhost:8014, on your machine only. The whole game is one file, so you can
+also download [`dist/index.html`](dist/index.html) and double-click it.
 
-| Computer | |
+You need a browser with WebGPU: a current Chrome or Edge, or Safari 26.
+
+| | Computer | Phone |
+| --- | --- | --- |
+| Move | WASD or arrow keys | Left joystick |
+| Aim | Point with the mouse or trackpad. Weapons fire by themselves | Right joystick, which also fires |
+| Choose an upgrade | Click, or 1 2 3 | Tap |
+| Pause | Esc or P | Pause button |
+| Zoom | Two-finger scroll, or + and - | |
+| Sound on or off | M | On the start and pause screens |
+| Play again | R or Enter | Tap |
+
+On a phone the game always plays sideways, even with rotation locked. "Less shake and flashing" is on the
+start and pause screens.
+
+## Weapons
+
+| | |
 | --- | --- |
-| WASD or arrows | Move |
-| Mouse or trackpad pointer | Aim. Weapons fire at it for as long as you play, with nothing to hold down |
-| 1 2 3, or arrows and Enter | Choose an upgrade |
-| Esc or P | Pause |
-| R or Enter | Go again after a run |
-| Two-finger scroll, or + and - | Zoom |
-| M | Sound on or off |
-| Shift+F | Frame counter |
+| **Needles** | A stream of glass splinters that flies where you point |
+| **Halo** | White crescents that circle you and lean toward your aim |
+| **Arc** | Lightning that strikes in front of you and leaps from body to body |
+| **Collapse** | Opens where you point, drags the crowd into one spot, then lets go |
 
-| Phone | |
+Each has four levels. Seven passives and two one-off boosts fill the rest of the choices. Four kinds of
+enemy lead up to the Vessel, the boss that arrives at ten minutes.
+
+| | |
 | --- | --- |
-| Left joystick | Move |
-| Right joystick | Aim and fire. Let go to stop firing |
-| Tap | Choose an upgrade, pause |
+| ![The first minute: a small group closes in](docs/early.jpg) | ![Choosing between three upgrades](docs/upgrade.jpg) |
+| ![Minute nine: the crowd fills the screen](docs/crowd.jpg) | ![The Vessel, the boss at ten minutes](docs/boss.jpg) |
 
-The game is always played sideways on a phone. If the phone is held upright, or its rotation is locked, the
-picture is turned a quarter, so just turn the phone.
+![On a phone, with the two joysticks](docs/phone.jpg)
 
-A joystick takes any touch on its half of the screen and jumps to where your thumb lands. It follows a thumb
-that travels far, so turning round is always one short stroke.
+## Reading the screen
 
-"Less shake and flashing" is on the start and pause screens. It follows your system's reduced motion
-setting the first time.
+One low sun crosses the sky during a run, so the shadows turn and the light reddens as time runs out. Each
+colour has one job:
+
+| | |
+| --- | --- |
+| Bone white | You, your weapons and your health |
+| Black | Them |
+| Bright red with a white heart | A shot about to hit you |
+| Orange | Heat inside a body: hurt, winding up, or breaking apart |
+| Teal | Energy to collect |
 
 ## Build
 
-    ./build.sh
+    ./build.sh      # compile and pack everything into dist/index.html
+    blood test      # run the rules tests, no browser needed
 
-This compiles `src/` to `build/vitriol.wasm` and packs everything into `dist/index.html`. It needs
-Python 3, Blood 0.0.26 (pinned in `package.blood`), and Clang 19 or newer with `wasm-ld`. Apple's own
-Clang can't target WebAssembly, so on a Mac:
+You need Python 3, Blood 0.0.26 (pinned in `package.blood`), and Clang 19 or newer with `wasm-ld`. Apple's
+own Clang can't target WebAssembly, so on a Mac run `brew install llvm lld` first. `build.sh` finds the
+Homebrew versions by itself.
 
-    brew install llvm lld
+## How it works
 
-`build.sh` finds the Homebrew versions by itself. Run the rules tests with `blood test`.
-
-## Where things are
+Everything that decides anything lives in `src/` and compiles to one WebAssembly module. The page in `web/`
+passes in your input, plays the sounds and draws.
 
 | | |
 | --- | --- |
@@ -69,30 +103,8 @@ Clang can't target WebAssembly, so on a Mac:
 | `web/maps.wgsl`, `web/post.wgsl` | Ground light, contact shade and stains; textures baked at the start, bloom and colour |
 | `web/` | The rest of the page: input, screens, playback, WebGPU |
 
-## The look
-
-The arena is a great stone sundial in daylight. The enemies are black oil and obsidian. One low sun
-crosses the sky during the ten minutes, so the shadows turn and the light reddens as time runs out.
-Each colour has one job, and the interface keeps to the same rule:
-
-| | |
-| --- | --- |
-| Bone white | You, your weapons and your health |
-| Black | Them |
-| Bright red with a white heart | Something about to hit you |
-| Orange | Heat inside a body: hurt, winding up, or breaking apart |
-| Teal | Energy to collect |
-
-Kills soak the stone. Fluid lands wet, sinks in within seconds and leaves a stain that fades over about
-half a minute, so the floor never goes black.
-
-## Aiming
-
-Needles fly where you point. Arc needs someone roughly in front of you for its first leap and then finds
-its own way. Collapse opens where you point. Halo circles you and leans toward your aim. A notch on the ring round
-your feet shows the direction. Standing still without aiming loses in about twenty seconds.
-
-## Trying things out
+<details>
+<summary>Address options for testing</summary>
 
 Add these to the address, for example `?play&bot&meter`:
 
@@ -108,38 +120,29 @@ Add these to the address, for example `?play&bot&meter`:
 | `scale=.5`, `msaa=1` | Render smaller, or without smoothing |
 | `seed=7` | Repeat a run |
 
-The fonts are Bodoni Moda and Instrument Sans, both under the SIL Open Font License, included in
-`web/fonts`.
+</details>
 
 ## Speed
 
-Not measured on a real graphics chip yet. The targets are 60 frames a second with 2,000 enemies and
-20,000 fragments. To measure, open `?play&bot&crush=2000&arm=4&arm=14&arm=24&arm=34&meter`, and add
-`&fixed` to see it without automatic quality.
+The targets are 60 frames a second with 2,000 enemies and 20,000 fragments. The frame rate has not been
+measured on a real graphics chip yet. The simulation alone takes a median of 1.05 ms a frame at that load on
+a Linux server. When frames slow down, the game lowers its resolution and effects by itself.
 
-What is known: the simulation alone, with 2,000 enemies and 20,000 fragments, takes a median of 1.05 ms
-a frame and 1.6 ms at the 99th percentile on a Linux server. A full run played by key presses in Chrome,
-with software graphics, peaked at 1,924 enemies.
+To measure it on your machine, open `dist/index.html?play&bot&crush=2000&arm=4&arm=14&arm=24&arm=34&meter`.
+Add `&fixed` to turn automatic quality off.
 
-## What was cut
+The video above was drawn frame by frame, with a script at the controls, so it says nothing about speed.
 
-- Everything the brief ruled out: multiplayer, accounts, saved progress, story, extra maps. Only the
-  sound, effects and zoom settings are remembered.
-- Pulse. The page needs one canvas and five small screens, so plain HTML did the job.
-- Gamepad controls.
-- Weapon evolutions and a second boss phase. The boss has three attacks and speeds up as it weakens.
-- True reflections. Oil and glass reflect a sky drawn in the shader and nearby flashes, not each other.
+## Known limits
 
-## What is known to be weak
+- A strong run has every upgrade by about minute nine, so the late choices are only Mend and Overcharge.
+- Enemies more than 62 metres away are moved back to the edge of the view, so you can't outrun the crowd.
+- There is no gamepad support and no saved progress. Only the sound, effects and zoom settings are remembered.
+- Oil and glass reflect a sky drawn in the shader and nearby flashes, not each other.
 
-- By about minute nine a strong run has every upgrade, so late choices are only Mend and
-  Overcharge.
-- Enemies further than 62 metres away are moved back to the edge of the view, so running in a straight
-  line never shakes off the crowd.
-- Without a graphics chip Chrome's software WebGPU crashes when it shows the canvas. This was seen in
-  a test container, not on a real machine.
+## Notes on writing a game in Blood
 
-## Where Blood got in the way
+These are from version 0.0.26.
 
 - Whole numbers have no `.min()` and `.max()`, though decimals do. It is `std.num.min(a, b)`.
 - A bare number inside a tuple or a mixed expression often needs its type spelled out, and ranges
@@ -153,3 +156,8 @@ with software graphics, peaked at 1,924 enemies.
 What went well: whole-program builds in seconds, `blood test` running the rules without a browser,
 reusable buffers with no garbage collector pauses, and 2,000 enemies with 20,000 fragments simulated in
 about a millisecond.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The fonts, Bodoni Moda and Instrument Sans, are under the SIL Open Font
+License. Their licence texts are in `web/fonts`.
