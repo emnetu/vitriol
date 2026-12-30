@@ -1,0 +1,430 @@
+/// Who comes, when, and what the player gets for it.
+namespace vitriol
+
+/// Crowd size to hold, by half minute.
+const QUOTA: [f32; 21] = [
+    16.0, 55.0, 110.0, 170.0, 240.0, 320.0, 400.0, 490.0, 590.0, 700.0, 810.0
+    920.0, 1040.0, 1170.0, 1300.0, 1440.0, 1580.0, 1730.0, 1870.0, 1980.0, 2000.0
+]
+
+pub fn quota(t: f32) -> f32 {
+    let s = clampf(t / 30.0, 0.0, 19.99)
+    let i = s.floor()
+    let k = i.to_u64()
+    let base = mix(QUOTA[k], QUOTA[k + 1], s - i)
+    // Pressure comes in swells, with room to breathe between them.
+    base * (0.86 + 0.14 * (t * TAU / 42.0 - 1.2).sin())
+}
+
+/// Which kind comes next at time `t`, given a uniform `u`.
+pub fn pick_kind(t: f32, u: f32) -> u32 {
+    let hulk = 0.045 * sat((t - 100.0) / 200.0) + 0.02 * sat((t - 75.0) * 10.0)
+    let spit = 0.05 * sat((t - 50.0) / 240.0) + 0.02 * sat((t - 50.0) * 10.0)
+    let cluster = 0.1 * sat((t - 150.0) / 200.0) + 0.03 * sat((t - 150.0) * 10.0)
+    if u < hulk { HULK } else if u < hulk + spit { SPIT } else if u < hulk + spit + cluster { CLUSTER } else { DART }
+}
+
+/// Energy to go from `level` to the next.
+pub fn need_for(level: u32) -> f32 {
+    let l = level.to_f32()
+    2.0 + l * 6.0 + l * l + l * l * l * 0.14
+}
+
+/// Narrow windows look from further off, so the sides stay in view.
+pub fn stand_back(aspect: f32) -> f32 { if aspect < 1.5 { 1.5 / aspect.max(0.7) } else { 1.0 } }
+
+/// A place just out of sight, on any side.
+pub fn World.doorway(mut w: World) -> (f32, f32) {
+    let a = w.rng.f() * TAU
+    w.at_rim(a, w.rng.span(0.0, 5.0))
+}
+fn World.at_rim(w: World, a: f32, more: f32) -> (f32, f32) {
+    // Just past the edge of the view, whatever shape the window is.
+    let d = w.cam.dist * w.cam.zoom * stand_back(w.aspect)
+    (w.px + a.cos() * (d * 0.425 * w.aspect + 3.0 + more), w.pz + a.sin() * (d * 0.56 + 3.0 + more))
+}
+
+pub fn World.direct(mut w: World, dt: f32) {
+    if w.stress > 0 { return }
+    let want = if w.boss_n > 0 { 340.0 } else { quota(w.t) * w.thin }
+    let have = w.en.len().to_f32()
+    w.spawn_acc += dt * (4.0 + want * (0.12 + 0.14 * sat((w.t - 240.0) / 300.0))) * sat((want - have) / (want * 0.12 + 1.0))
+    if w.spawn_acc >= 1.0 {
+        // They arrive in streams rather than one by one.
+        let a = w.rng.f() * TAU
+        let n = w.spawn_acc.min(8.0).to_u32()
+        w.spawn_acc -= n.to_f32()
+        for _i in 0..n {
+            let kind = pick_kind(w.t, w.rng.f())
+            let (x, z) = w.at_rim(a + w.rng.s() * 0.16, w.rng.f() * 6.0)
+            w.add(kind, x, z, 0.3)
+        }
+    }
+    // Every so often the ring closes: a full circle at once.
+    let due = (w.t / 45.0).to_u32()
+    if due > w.surge && w.boss_n == 0 {
+        w.surge = due
+        let n: u32 = 18 + due * 9
+        let kind = if due % 4 == 3 { CLUSTER } else if due % 4 == 1 && w.t > 100.0 { HULK } else { DART }
+        let m = if kind == DART { n } else { n / 4 }
+        for j in 0..m {
+            let (x, z) = w.at_rim(j.to_f32() * TAU / m.to_f32(), 1.0)
+            w.add(kind, x, z, 0.3)
+        }
+        w.cue(13, w.px, 0.5, 1.0)
+        // As it closes, all the energy left lying about comes in, so nobody falls behind for good.
+        for i in 0..w.gems.len() { if w.gems[i].pull == 0.0 { w.gems[i].pull = 0.01 } }
+    }
+    if w.t >= RUN && w.boss_n == 0 { w.boss_comes() }
+}
+
+// ---- energy
+
+pub fn World.drop_gem(mut w: World, x: f32, z: f32, value: f32, dx: f32, dz: f32) {
+    if value <= 0.0 { return }
+    // Once the floor is busy, energy joins what already lies close by, so it never turns to confetti.
+    if w.gems.len() > 90 {
+        for i in 0..w.gems.len() {
+            let g = w.gems[i]
+            if g.pull == 0.0 && hyp(g.x - x, g.z - z) < 2.2 {
+                w.gems[i].value += value
+                return
+            }
+        }
+    }
+    if w.gems.len() >= MAX_GEMS {
+        // Pour the energy into one already lying there.
+        let k = w.rng.pick(MAX_GEMS.to_u32()).to_u64()
+        w.gems[k].value += value
+        return
+    }
+    w.gems.push(Gem {
+        x, y: 0.6, z, vx: dx * 3.0 + w.rng.s() * 1.5, vy: w.rng.span(3.0, 6.0), vz: dz * 3.0 + w.rng.s() * 1.5
+        value, pull: 0.0, seed: w.rng.f()
+    })
+}
+
+pub fn World.collect(mut w: World, dt: f32) {
+    let reach = w.reach()
+    w.pick_n = (w.pick_n - dt * 9.0).max(0.0)
+    let i: u64 = 0
+    while i < w.gems.len() {
+        let g = w.gems[i]
+        let dx = w.px - g.x
+        let dz = w.pz - g.z
+        let d = hyp(dx, dz).max(0.01)
+        if g.pull == 0.0 && (d < reach || w.boss_n == 2) && w.phase == PLAY { g.pull = 0.01 }
+        if g.pull > 0.0 {
+            // Draw back for a moment, then rush in.
+            g.pull += dt
+            let v = -5.0 + g.pull * 62.0
+            g.x += dx / d * v * dt
+            g.z += dz / d * v * dt
+            g.y += (0.8 - g.y) * ease(8.0, dt)
+            if d < 0.75 + v.max(0.0) * dt && v > 0.0 {
+                w.gain(g.value)
+                w.pick_n = (w.pick_n + 1.0).min(24.0)
+                w.cue(8, w.px, 0.34, 0.8 + w.pick_n * 0.035)
+                let last = w.gems.len() - 1
+                w.gems[i] = w.gems[last]
+                w.gems.truncate(last)
+                continue
+            }
+        } else {
+            g.vy -= 22.0 * dt
+            g.x += g.vx * dt
+            g.z += g.vz * dt
+            g.y += g.vy * dt
+            if g.y < 0.3 {
+                g.y = 0.3
+                g.vy = 0.0
+                g.vx = 0.0
+                g.vz = 0.0
+            }
+        }
+        w.gems[i] = g
+        i += 1
+    }
+}
+
+pub fn World.gain(mut w: World, value: f32) {
+    w.xp += value
+    while w.xp >= w.need {
+        w.xp -= w.need
+        w.level += 1
+        w.need = need_for(w.level)
+        w.owed += 1
+    }
+}
+
+// ---- upgrades: 0-3 weapons, 4-10 gifts, 11 mend, 12 overcharge
+
+pub const GIFT_MAX: u32 = 3
+pub const MEND: u32 = 11
+pub const OVER: u32 = 12
+
+/// Can upgrade `id` still be taken?
+pub fn World.open(w: World, id: u32) -> bool {
+    if id < 4 { w.arms[id.to_u64()] < ARM_MAX } else if id < 11 { w.gifts[(id - 4).to_u64()] < GIFT_MAX } else { true }
+}
+
+/// Three different offers. A weapon the player lacks is favoured until all four are in hand.
+pub fn World.deal(mut w: World) {
+    let got: u64 = 0
+    let out: [u32; 3] = [99, 99, 99]
+    let missing: u32 = 0
+    for k in 0..4 { if w.arms[k] == 0 { missing += 1 } }
+    if missing > 0 {
+        let skip = w.rng.pick(missing)
+        for k in 0..4 {
+            if w.arms[k] > 0 { continue }
+            if skip == 0 {
+                out[0] = k.to_u32()
+                got = 1
+                break
+            }
+            skip -= 1
+        }
+    }
+    let tries: u32 = 0
+    while got < 3 && tries < 200 {
+        tries += 1
+        // Weapons weigh twice as much as gifts.
+        let r = w.rng.pick(15)
+        let id: u32 = if r < 8 { r / 2 } else { r - 4 }
+        if !w.open(id) || out[0] == id || out[1] == id { continue }
+        out[got] = id
+        got += 1
+    }
+    // Everything is maxed: offer what never runs out.
+    for k in 4..13 {
+        let id: u32 = k.to_u32()
+        if got >= 3 { break }
+        if !w.open(id) || out[0] == id || out[1] == id { continue }
+        out[got] = id
+        got += 1
+    }
+    if got < 3 { out[2] = OVER }
+    // Shuffle, so the best card isn't always first.
+    let a = w.rng.pick(3).to_u64()
+    let t = out[0]
+    out[0] = out[a]
+    out[a] = t
+    w.offer = out
+}
+
+pub fn World.take(mut w: World, slot: u32) -> bool {
+    if w.phase != LEVEL || slot > 2 { return false }
+    let id = w.offer[slot.to_u64()]
+    if id < 4 {
+        w.arms[id.to_u64()] += 1
+        w.cools[id.to_u64()] = 0.15
+    } else if id < 11 {
+        w.gifts[(id - 4).to_u64()] += 1
+        if id == 9 { w.hp = (w.hp + 45.0).min(w.top_hp()) }
+    } else if id == MEND {
+        w.hp = (w.hp + w.top_hp() * 0.4).min(w.top_hp())
+    } else {
+        w.extra += 0.08
+    }
+    w.owed -= 1
+    if w.owed > 0 {
+        w.deal()
+        return true
+    }
+    w.phase = PLAY
+    // Come back swinging: a ring of force and a moment of safety.
+    w.safe = 1.0
+    w.scale = 0.15
+    // The energy lying around comes with it.
+    for i in 0..w.gems.len() {
+        let g = w.gems[i]
+        if g.pull == 0.0 && hyp(g.x - w.px, g.z - w.pz) < 13.0 { w.gems[i].pull = 0.01 }
+    }
+    w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 7.0, push: 24.0, dmg: 0.0 })
+    w.rings.push(Ring { x: w.px, z: w.pz, r: 0.5, speed: 24.0, power: 0.7, age: 0.0, life: 0.4 })
+    w.flash(w.px, w.pz, 9.0, 0.8, 1.0, 0.9, 0.72, 0.4)
+    true
+}
+
+// ---- danger
+
+pub fn World.spit(mut w: World, x: f32, z: f32, ux: f32, uz: f32, v: f32) {
+    if w.orbs.len() >= MAX_ORBS { return }
+    w.orbs.push(Orb { x: x + ux * 0.8, z: z + uz * 0.8, vx: ux * v, vz: uz * v, life: 5.0, r: 0.34 })
+    w.cue(11, x, 0.4, w.rng.span(0.9, 1.1))
+}
+
+pub fn World.dodge(mut w: World, dt: f32) {
+    let i: u64 = 0
+    while i < w.orbs.len() {
+        let o = w.orbs[i]
+        o.life -= dt
+        o.x += o.vx * dt
+        o.z += o.vz * dt
+        let hit = hyp(o.x - w.px, o.z - w.pz) < o.r + 0.2 && w.phase == PLAY
+        if hit { w.wound(9.0, o.vx * 0.1, o.vz * 0.1, 1) }
+        if hit || o.life <= 0.0 {
+            w.flash(o.x, o.z, 2.0, 1.2, 1.0, 0.1, 0.4, 0.15)
+            let last = w.orbs.len() - 1
+            w.orbs[i] = w.orbs[last]
+            w.orbs.truncate(last)
+        } else {
+            w.orbs[i] = o
+            i += 1
+        }
+    }
+}
+
+pub fn World.wound(mut w: World, dmg: f32, dx: f32, dz: f32, by: u64) {
+    if w.safe > 0.0 || w.phase != PLAY || w.boss_n == 2 { return }
+    w.tolls[by] += dmg
+    w.hp -= dmg
+    w.hurt = 1.0
+    w.safe = 0.65
+    w.regen = 3.0
+    w.jolt(0.32)
+    w.cue(10, w.px, 0.8, w.rng.span(0.94, 1.06))
+    w.pvx += dx * 5.0
+    w.pvz += dz * 5.0
+    // Every wound throws the nearest bodies back, so being caught is a cost and not a sentence.
+    w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 5.2, push: 24.0, dmg: 0.0 })
+    if w.hp <= 0.0 {
+        w.hp = 0.0
+        w.phase = DEAD
+        w.fallen = 0.0
+        w.linger(0.12, 1.1)
+        w.jolt(1.0)
+        w.flash(w.px, w.pz, 16.0, 3.0, 1.0, 0.9, 0.75, 0.9)
+        w.rings.push(Ring { x: w.px, z: w.pz, r: 0.3, speed: 26.0, power: 1.0, age: 0.0, life: 0.6 })
+        w.ripples.push(Ripple { x: w.px, z: w.pz, wait: 0.0, r: 9.0, push: 30.0, dmg: 0.0 })
+        w.shatter(w.px, w.pz, 0.9, 0.0, 0.0, 16.0, 3.0)
+        w.cue(14, w.px, 1.0, 1.0)
+    }
+}
+
+// ---- the boss
+
+fn World.boss_comes(mut w: World) {
+    w.boss_n = 1
+    w.boss_t = 0.0
+    w.boss_step = 0
+    let (x, z) = (w.px, clampf(w.pz - 17.0, -70.0, 70.0))
+    w.add(BOSS, x, z, 0.02)
+    // Its arrival clears a space.
+    w.ripples.push(Ripple { x, z, wait: 0.4, r: 19.0, push: 70.0, dmg: 0.0 })
+    w.rings.push(Ring { x, z, r: 0.5, speed: 30.0, power: 1.0, age: 0.0, life: 0.7 })
+    w.quarry(x, z, 9.0)
+    w.jolt(1.0)
+    w.linger(0.3, 0.9)
+    w.cue(12, x, 1.0, 1.0)
+}
+
+/// Stalk, then one of three attacks in turn: a charge, a rose of spit, a slam that sends rings out.
+pub fn World.boss_think(mut w: World, i: u64, ux: f32, uz: f32, d: f32, dt: f32) {
+    let e = w.en[i]
+    let rage = 1.0 + 0.6 * (1.0 - sat(e.hp / e.top))
+    w.boss_t += dt * rage
+    let t = w.boss_t
+    let go = E_SPEED[5] * rage
+    let ax = ux * go
+    let az = uz * go
+    e.charge = 0.0
+    if e.grow < 1.0 {
+        ax = 0.0
+        az = 0.0
+        w.boss_t = 0.0
+    } else {
+        match w.boss_step % 4 {
+            0 | 2 => {
+                if t > 2.4 { w.boss_next() }
+            }
+            1 => {
+                // Coil, then charge straight through.
+                if t < 0.9 {
+                    e.charge = t / 0.9
+                    ax = 0.0 - ux * 1.5
+                    az = 0.0 - uz * 1.5
+                    e.sx = ux
+                    e.sz = uz
+                } else if t < 1.0 {
+                    e.kx = ux * 30.0
+                    e.kz = uz * 30.0
+                    w.jolt(0.25)
+                    w.boss_t = 1.01
+                    w.cue(12, e.x, 0.5, 1.4)
+                } else if t < 1.9 {
+                    e.charge = 1.0
+                    ax = 0.0
+                    az = 0.0
+                } else {
+                    w.boss_next()
+                }
+            }
+            _ => {
+                // Three roses of spit, each turned a little from the last.
+                ax = 0.0
+                az = 0.0
+                let beat = (t / 0.75).floor()
+                let was = ((t - dt * rage) / 0.75).floor()
+                e.charge = sat(t / 0.75 - beat)
+                if beat > was && beat >= 1.0 {
+                    let n: u32 = 18 + (rage * 6.0).to_u32()
+                    for j in 0..n {
+                        let a = (j.to_f32() + beat * 0.33) * TAU / n.to_f32()
+                        w.spit(e.x + a.sin() * 3.6, e.z + a.cos() * 3.6, a.sin(), a.cos(), 7.5)
+                    }
+                    e.sv -= 12.0
+                    w.jolt(0.3)
+                    w.rings.push(Ring { x: e.x, z: e.z, r: 3.0, speed: 22.0, power: 0.6, age: 0.0, life: 0.4 })
+                }
+                if beat >= 4.0 { w.boss_next() }
+            }
+        }
+    }
+    let soft = ease(4.0, dt)
+    e.vx += (ax - e.vx) * soft
+    e.vz += (az - e.vz) * soft
+    let drag = (0.0 - 2.2 * dt).exp()
+    e.kx *= drag
+    e.kz *= drag
+    e.x = clampf(e.x + (e.vx + e.kx) * dt, -80.0, 80.0)
+    e.z = clampf(e.z + (e.vz + e.kz) * dt, -80.0, 80.0)
+    e.yaw += wrap_pi(ux.atan2(uz) - e.yaw) * ease(3.0, dt)
+    if d < e.r + 0.3 && w.phase == PLAY && e.grow > 0.8 && e.touch <= 0.0 {
+        e.touch = 0.6
+        w.wound(E_DMG[5], ux * 3.0, uz * 3.0, 2)
+    }
+    w.en[i] = e
+}
+fn World.boss_next(mut w: World) {
+    w.boss_step += 1
+    w.boss_t = 0.0
+}
+
+/// The end: everything goes at once, outward from where it fell.
+fn World.boss_falls(mut w: World, e: Enemy) {
+    w.boss_n = 2
+    w.boss = -1
+    w.won_t = 0.0
+    w.orbs.clear()
+    w.linger(0.16, 1.6)
+    w.jolt(1.0)
+    w.punch(6.0)
+    w.detonate(e.x, e.z, 15.0)
+    w.cue(6, e.x, 1.0, 0.6)
+    w.flash(e.x, e.z, 60.0, 9.0, 1.0, 0.7, 0.4, 1.4)
+    w.quarry(e.x, e.z, 13.0)
+    for _i in 0..7 { w.shatter(e.x + w.rng.s() * 3.0, e.z + w.rng.s() * 3.0, 3.0, 0.0, 0.0, 34.0, 5.0) }
+    for i in 0..w.en.len() {
+        let q = w.en[i]
+        let gx = q.x - e.x
+        let gz = q.z - e.z
+        let g = hyp(gx, gz).max(0.1)
+        q.dying = 0.15 + g * 0.03
+        q.kx = gx / g * 26.0
+        q.kz = gz / g * 26.0
+        q.flash = 1.0
+        w.en[i] = q
+    }
+}

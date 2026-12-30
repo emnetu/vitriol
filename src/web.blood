@@ -1,0 +1,354 @@
+/// The door to the browser. JavaScript keeps a handle, sends input once a frame, and copies out
+/// flat arrays of floats: what to draw and what to play.
+namespace vitriol
+
+@export("vt_new")
+pub fn vt_new(seed: u32) -> u64 { std.hot.box_new<World>(World.new(seed)) }
+
+@export("vt_begin")
+pub fn vt_begin(h: u64, seed: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.begin(seed)
+}
+
+@export("vt_title")
+pub fn vt_title(h: u64, seed: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.begin(seed)
+    w.phase = TITLE
+}
+
+@export("vt_frame")
+pub fn vt_frame(h: u64, dt: f32, x: f32, z: f32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.frame(dt, x, z)
+    if w.stress > 0 && w.stress < LAB {
+        let n = w.stress
+        w.crush(n)
+    }
+}
+
+/// Where the player points: a direction, how far out, and 1 while the weapons should go there.
+@export("vt_aim")
+pub fn vt_aim(h: u64, x: f32, z: f32, far: f32, fire: u32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.aim(x, z, far, fire > 0)
+}
+
+@export("vt_take")
+pub fn vt_take(h: u64, slot: u32) -> bool {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return false }
+    defer { std.hot.box_put<World>(h, move w) }
+    w.take(slot)
+}
+
+/// Settings and test switches: 1 zoom, 2 gentle, 3 bot, 4 hold a crowd of this many, 5 fragment
+/// budget, 10 an empty room with this many darts in a clump, 6 jump the clock, 7 set a weapon (`weapon * 10 + level`), 8 give energy, 9 set a gift.
+@export("vt_set")
+pub fn vt_set(h: u64, what: u32, v: f32) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    match what {
+        1 => { w.cam.zoom = clampf(v, 0.62, 1.5) }
+        2 => { w.gentle = v > 0.5 }
+        3 => { w.bot = v > 0.5 }
+        4 => { w.crush(v.to_u32()) }
+        5 => { w.budget = clampf(v, 0.1, 1.0) }
+        6 => {
+            w.t = v
+            w.surge = (v / 45.0).to_u32()
+        }
+        7 => { w.arms[(v.to_u32() / 10 % 4).to_u64()] = std.num.min(v.to_u32() % 10, ARM_MAX) }
+        8 => { w.gain(v) }
+        10 => { w.lab(v.to_u32()) }
+        9 => { w.gifts[(v.to_u32() / 10 % 7).to_u64()] = std.num.min(v.to_u32() % 10, GIFT_MAX) }
+        _ => {}
+    }
+}
+
+/// Counts and gauges for the page. The names are in `web/core.js`, in this order.
+@export("vt_state")
+pub fn vt_state(h: u64, mut o: [f32]) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    let boss: f32 = -1.0
+    if w.boss_n == 1 {
+        for i in 0..w.en.len() { if w.en[i].kind == BOSS { boss = sat(w.en[i].hp / w.en[i].top) } }
+    }
+    let v: [f32; 44] = [
+        w.phase.to_f32(), w.t, w.hp, w.top_hp(), w.level.to_f32(), w.xp, w.need, w.kills.to_f32()
+        w.offer[0].to_f32(), w.offer[1].to_f32(), w.offer[2].to_f32()
+        w.arms[0].to_f32(), w.arms[1].to_f32(), w.arms[2].to_f32(), w.arms[3].to_f32()
+        w.gifts[0].to_f32(), w.gifts[1].to_f32(), w.gifts[2].to_f32(), w.gifts[3].to_f32()
+        w.gifts[4].to_f32(), w.gifts[5].to_f32(), w.gifts[6].to_f32()
+        w.dealt[0], w.dealt[1], w.dealt[2], w.dealt[3]
+        w.en.len().to_f32(), (w.shards.len() + w.drops.len() + w.embers.len()).to_f32()
+        boss, w.boss_n.to_f32(), w.hurt, w.heat, w.scale, w.fallen, w.px, w.pz, w.cam.dist, w.won_t
+        w.tolls[0], w.tolls[1], w.tolls[2], w.face, w.far, if w.fire { 1.0 } else { 0.0 }
+    ]
+    for i in 0..44 { if i < o.len() { o[i] = v[i] } }
+}
+
+/// The camera and the clock, as the shaders' `Frame` struct expects them.
+@export("vt_view")
+pub fn vt_view(h: u64, aspect: f32, mut o: [f32]) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    if o.len() < 72 { return }
+    let pitch: f32 = 0.98
+    let d = (w.cam.dist * w.cam.zoom - w.cam.punch * w.cam.dist * 0.022).max(9.0)
+    w.aspect = clampf(aspect, 0.4, 2.6)
+    d *= stand_back(aspect)
+    let (sp, cp) = (pitch.sin(), pitch.cos())
+    // Camera axes: right, up, back.
+    let (cr, sr) = (w.cam.roll.cos(), w.cam.roll.sin())
+    let (rx, ry, rz) = (cr, sr * cp, 0.0 - sr * sp)
+    let (ux, uy, uz) = (0.0 - sr, cr * cp, 0.0 - cr * sp)
+    let (bx, by, bz): (f32, f32, f32) = (0.0, sp, cp)
+    let tx = w.cam.x + w.cam.ox
+    let tz = w.cam.z - 0.6 + w.cam.oy
+    let ex = tx + bx * d
+    let ey = by * d
+    let ez = tz + bz * d
+    let f: f32 = 1.0 / 0.3346
+    let near: f32 = 3.0
+    let far: f32 = 260.0
+    let a = far / (near - far)
+    let c = near * far / (near - far)
+    let mx = 0.0 - (rx * ex + ry * ey + rz * ez)
+    let my = 0.0 - (ux * ex + uy * ey + uz * ez)
+    let mz = 0.0 - (bx * ex + by * ey + bz * ez)
+    let g = f / aspect
+    let v: [f32; 40] = [
+        rx * g, ux * f, bx * a, 0.0 - bx
+        ry * g, uy * f, by * a, 0.0 - by
+        rz * g, uz * f, bz * a, 0.0 - bz
+        mx * g, my * f, mz * a + c, 0.0 - mz
+        ex, ey, ez, w.ft
+        rx, ry, rz, w.rt
+        ux, uy, uz, w.scale
+        w.px, w.pz, w.hurt, 1.0 - sat(w.hp / w.top_hp())
+        tx, tz - d * 0.1, d * 1.8, if w.gentle { 1.0 } else { 0.0 }
+        d, w.cam.trauma, w.heat, if w.phase == DEAD { 0.0 } else { 1.0 }
+    ]
+    for i in 0..40 { o[i] = v[i] }
+    for k in 0..8 {
+        let b = 40 + k * 4
+        o[b] = 0.0
+        o[b + 1] = 0.0
+        o[b + 2] = 0.0
+        o[b + 3] = 0.0
+        if k < w.rings.len() {
+            let r = w.rings[w.rings.len() - 1 - k]
+            o[b] = r.x
+            o[b + 1] = r.z
+            o[b + 2] = r.r
+            o[b + 3] = r.power * (1.0 - r.age / r.life) * if w.gentle { 0.3 } else { 1.0 }
+        }
+    }
+}
+
+@inline
+fn put4(mut o: [f32], b: u64, x: f32, y: f32, z: f32, q: f32) {
+    o[b] = x
+    o[b + 1] = y
+    o[b + 2] = z
+    o[b + 3] = q
+}
+
+/// Living bodies, 16 floats each, the boss last.
+@export("vt_bodies")
+pub fn vt_bodies(h: u64, mut o: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return 0 }
+    defer { std.hot.box_put<World>(h, move w) }
+    let n: u64 = 0
+    let most = o.len() / 16
+    for i in 0..w.en.len() {
+        if n >= most { break }
+        let e = w.en[i]
+        let b = n * 16
+        put4(mut o, b, e.x, e.z, e.r, e.yaw)
+        put4(mut o, b + 4, e.vx + e.kx * 0.6, e.vz + e.kz * 0.6, e.kind.to_f32(), e.seed)
+        put4(mut o, b + 8, e.flash, e.charge, e.grow, if e.dying <= 0.0 { 0.0 } else if e.kind == BOSS { 1.0 - 0.9 * e.dying / 2.6 } else { 1.0 - 0.75 * sat(e.dying / 0.085) })
+        put4(mut o, b + 12, e.sx, e.sz, e.sq, sat(e.hp / e.top))
+        n += 1
+    }
+    n.to_u32()
+}
+
+/// Everything small, 8 floats each. `counts` gets how many of each list, in the order written:
+/// shards by shape (plates, wedges, splinters, flakes), drops, embers, gems, shots, orbs, bolts,
+/// blades, novas, lights, puffs.
+@export("vt_bits")
+pub fn vt_bits(h: u64, mut counts: [u32], mut o: [f32]) {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return }
+    defer { std.hot.box_put<World>(h, move w) }
+    if counts.len() < 14 { return }
+    let most = o.len() / 8
+    let n: u64 = 0
+    let from: u64 = 0
+    for k in 0..4 {
+        for i in 0..w.shards.len() {
+            if n >= most { break }
+            let f = w.shards[i]
+            if f.kind != k.to_f32() { continue }
+            // Shrink away at the end instead of popping.
+            put4(mut o, n * 8, f.x, f.y, f.z, f.size * sat(f.life * 1.6))
+            put4(mut o, n * 8 + 4, f.ang, f.seed, f.heat, sat(hyp(f.vx, f.vz) * 0.2 + f.vy.abs() * 0.2))
+            n += 1
+        }
+        counts[k] = (n - from).to_u32()
+        from = n
+    }
+    for i in 0..w.drops.len() {
+        if n >= most { break }
+        let f = w.drops[i]
+        put4(mut o, n * 8, f.x, f.y, f.z, f.size)
+        put4(mut o, n * 8 + 4, f.vx, f.vy, f.vz, f.heat)
+        n += 1
+    }
+    counts[4] = (n - from).to_u32()
+    from = n
+    for i in 0..w.embers.len() {
+        if n >= most { break }
+        let f = w.embers[i]
+        put4(mut o, n * 8, f.x, f.y, f.z, f.size * sat(f.life * 5.0))
+        put4(mut o, n * 8 + 4, f.vx, f.vy, f.vz, f.heat)
+        n += 1
+    }
+    counts[5] = (n - from).to_u32()
+    from = n
+    for i in 0..w.gems.len() {
+        if n >= most { break }
+        let g = w.gems[i]
+        put4(mut o, n * 8, g.x, g.y, g.z, 0.14 + 0.05 * g.value.sqrt().min(6.0))
+        put4(mut o, n * 8 + 4, g.seed, g.value, g.pull, 0.0)
+        n += 1
+    }
+    counts[6] = (n - from).to_u32()
+    from = n
+    for i in 0..w.shots.len() {
+        if n >= most { break }
+        let s = w.shots[i]
+        put4(mut o, n * 8, s.x, 0.75, s.z, 1.0)
+        put4(mut o, n * 8 + 4, s.vx, 0.0, s.vz, s.life)
+        n += 1
+    }
+    counts[7] = (n - from).to_u32()
+    from = n
+    for i in 0..w.orbs.len() {
+        if n >= most { break }
+        let s = w.orbs[i]
+        put4(mut o, n * 8, s.x, 0.7, s.z, s.r)
+        put4(mut o, n * 8 + 4, s.vx, 0.0, s.vz, s.life)
+        n += 1
+    }
+    counts[8] = (n - from).to_u32()
+    from = n
+    for i in 0..w.bolts.len() {
+        if n >= most { break }
+        let s = w.bolts[i]
+        put4(mut o, n * 8, s.x0, s.z0, s.x1, s.z1)
+        put4(mut o, n * 8 + 4, s.age / s.life, s.seed, s.width, 0.0)
+        n += 1
+    }
+    counts[9] = (n - from).to_u32()
+    from = n
+    if w.arms[HALO] > 0 && w.phase != DEAD {
+        for j in 0..H_COUNT[w.arms[HALO].to_u64()] {
+            if n >= most { break }
+            let (a, r, way) = w.blade(j)
+            put4(mut o, n * 8, w.px + w.lx, 0.85, w.pz + w.lz, r)
+            put4(mut o, n * 8 + 4, a, way, w.area(), 0.0)
+            n += 1
+        }
+    }
+    counts[10] = (n - from).to_u32()
+    from = n
+    for i in 0..w.novas.len() {
+        if n >= most { break }
+        let v = w.novas[i]
+        let k = if v.stage == 0 { sat(v.t / 0.42) } else if v.stage == 1 { v.t / 0.62 } else { v.front / v.r }
+        let x = if v.stage == 0 { mix(v.x0, v.x, k) } else { v.x }
+        let z = if v.stage == 0 { mix(v.z0, v.z, k) } else { v.z }
+        let y = if v.stage == 0 { 1.0 + 5.0 * k * (1.0 - k) } else { 1.0 }
+        put4(mut o, n * 8, x, y, z, v.r)
+        put4(mut o, n * 8 + 4, v.stage.to_f32(), k, if v.t < 0.0 { 0.0 } else { 1.0 }, 0.0)
+        n += 1
+    }
+    counts[11] = (n - from).to_u32()
+    from = n
+    let calm: f32 = if w.gentle { 0.4 } else { 1.0 }
+    for i in 0..w.flashes.len() {
+        if n >= most { break }
+        let f = w.flashes[i]
+        let k = 1.0 - f.age / f.life
+        let p = f.power * k * k * if f.power > 3.0 { calm } else { 1.0 }
+        put4(mut o, n * 8, f.x, 0.0, f.z, f.r)
+        put4(mut o, n * 8 + 4, f.cr * p, f.cg * p, f.cb * p, 0.0)
+        n += 1
+    }
+    counts[12] = (n - from).to_u32()
+    from = n
+    for i in 0..w.puffs.len() {
+        if n >= most { break }
+        let f = w.puffs[i]
+        put4(mut o, n * 8, f.x, f.y, f.z, f.size)
+        put4(mut o, n * 8 + 4, f.ang, f.seed, 1.0 - f.life / f.heat, f.kind)
+        n += 1
+    }
+    counts[13] = (n - from).to_u32()
+}
+
+/// Fluid that landed this frame, 6 floats each.
+@export("vt_stamps")
+pub fn vt_stamps(h: u64, mut o: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return 0 }
+    defer { std.hot.box_put<World>(h, move w) }
+    let n = std.num.min(w.stamps.len(), o.len())
+    for i in 0..n { o[i] = w.stamps[i] }
+    (n / 6).to_u32()
+}
+
+/// Sounds to start: number, pan, gain, pitch.
+@export("vt_cues")
+pub fn vt_cues(h: u64, mut o: [f32]) -> u32 {
+    let .Some(w) = std.hot.try_box_take<World>(h) else { return 0 }
+    defer { std.hot.box_put<World>(h, move w) }
+    let n = std.num.min(w.cues.len(), o.len())
+    for i in 0..n { o[i] = w.cues[i] }
+    (n / 4).to_u32()
+}
+
+/// Stones around the rim, one tall one for each minute, and rubble between. 8 floats each: place and
+/// half-width, then heading, height, seed and lean. The near side stays low, so it never hides you.
+@export("vt_scenery")
+pub fn vt_scenery(mut o: [f32]) -> u32 {
+    let r = Rng.of(77)
+    let n: u64 = 0
+    let most = o.len() / 8
+    for i in 0..10 {
+        if n >= most { break }
+        let a = i.to_f32() * TAU / 10.0
+        let far = ARENA + 5.5
+        let north = 0.5 - 0.5 * a.sin()
+        put4(mut o, n * 8, a.cos() * far, -0.4, a.sin() * far, r.span(1.7, 2.5))
+        put4(mut o, n * 8 + 4, 1.571 - a + r.s() * 0.12, 2.2 + 13.0 * north * r.span(0.75, 1.1), r.f(), r.s() * 0.07)
+        n += 1
+    }
+    for _i in 0..150 {
+        if n >= most { break }
+        let a = r.f() * TAU
+        let u = r.f()
+        let far = ARENA + 1.0 + 12.0 * u * u
+        let s = r.f()
+        put4(mut o, n * 8, a.cos() * far, -0.15, a.sin() * far, 0.2 + 1.3 * s * s * s)
+        put4(mut o, n * 8 + 4, r.f() * TAU, 0.3 + 1.7 * s * s * r.f(), r.f(), r.s() * 0.5)
+        n += 1
+    }
+    n.to_u32()
+}
